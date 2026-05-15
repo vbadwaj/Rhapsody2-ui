@@ -6,7 +6,7 @@ import json
 import traceback
 from contextvars import ContextVar
 
-                                 
+# Request context for correlation
 request_id_var: ContextVar[str] = ContextVar('request_id', default='')
 
 class StructuredFormatter(logging.Formatter):
@@ -24,7 +24,7 @@ class StructuredFormatter(logging.Formatter):
             'request_id': request_id_var.get(''),
         }
         
-                                       
+        # Add exception info if present
         if record.exc_info:
             log_entry['exception'] = {
                 'type': record.exc_info[0].__name__ if record.exc_info[0] else None,
@@ -32,7 +32,7 @@ class StructuredFormatter(logging.Formatter):
                 'traceback': traceback.format_exception(*record.exc_info)
             }
         
-                          
+        # Add extra fields
         if hasattr(record, 'extra_fields'):
             log_entry.update(record.extra_fields)
         
@@ -41,19 +41,19 @@ class StructuredFormatter(logging.Formatter):
 def setup_logging(log_level: str = "INFO", log_format: str = "json") -> None:
     """Setup application logging configuration"""
     
-                        
+    # Create root logger
     root_logger = logging.getLogger()
     root_logger.setLevel(getattr(logging, log_level.upper()))
     
-                              
+    # Remove existing handlers
     for handler in root_logger.handlers[:]:
         root_logger.removeHandler(handler)
     
-                            
+    # Create console handler
     console_handler = logging.StreamHandler(sys.stdout)
     console_handler.setLevel(getattr(logging, log_level.upper()))
     
-                   
+    # Set formatter
     if log_format == "json":
         formatter = StructuredFormatter()
     else:
@@ -64,12 +64,12 @@ def setup_logging(log_level: str = "INFO", log_format: str = "json") -> None:
     console_handler.setFormatter(formatter)
     root_logger.addHandler(console_handler)
     
-                                
+    # Configure specific loggers
     logging.getLogger("uvicorn").setLevel(logging.INFO)
     logging.getLogger("uvicorn.access").setLevel(logging.INFO)
     logging.getLogger("fastapi").setLevel(logging.INFO)
     
-                                          
+    # Reduce noise from external libraries
     logging.getLogger("httpx").setLevel(logging.WARNING)
     logging.getLogger("httpcore").setLevel(logging.WARNING)
 
@@ -82,5 +82,5 @@ def log_with_context(logger: logging.Logger, level: int, message: str, **kwargs)
     extra_fields = kwargs
     logger.log(level, message, extra={'extra_fields': extra_fields})
 
-                        
+# Global logger instance
 logger = get_logger(__name__)

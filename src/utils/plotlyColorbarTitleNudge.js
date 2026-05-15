@@ -19,7 +19,14 @@ function findColorbarTitleGroup(plotEl) {
   )
 }
 
-
+/**
+ * Plotly ties colorbar title position to the bar; shift only the title inside the colorbar.
+ * Re-applied on every `plotly_afterplot` (e.g. after scroll-stop + autosize) so SVG fills are
+ * not left at Plotly’s default gray.
+ *
+ * Avoid `colorbar.title.font.color` on the trace: it can map to SVG `fill` on a parent and
+ * inherit into axis labels. Gray is applied only to text inside the real colorbar title group.
+ */
 export function nudgePlotlyColorbarTitleRight(plotEl, px = 16) {
   if (!plotEl || typeof plotEl.querySelector !== 'function') return
 
@@ -58,7 +65,7 @@ export function detachPlotlyColorbarTitleNudge(plotEl) {
   try {
     plotEl.removeListener('plotly_afterplot', plotEl.__colorbarTitleNudgeHandler)
   } catch {
-    
+    /* ignore */
   }
   plotEl.__colorbarTitleNudgeHandler = null
 }

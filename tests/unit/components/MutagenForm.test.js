@@ -3,9 +3,10 @@ import { mount } from '@vue/test-utils'
 import { createRouter, createWebHistory } from 'vue-router'
 import MutagenForm from '@/components/MutagenForm.vue'
 
-
+/** UniProt text field (placeholder is “A0A0… or P55773”) */
 const SEQ_INPUT = 'input[placeholder*="A0A0"]'
 
+// Mock router
 const createTestRouter = () => {
   return createRouter({
     history: createWebHistory(),
@@ -29,6 +30,7 @@ describe('MutagenForm.vue', () => {
       },
     })
     
+    // Reset fetch mock
     global.fetch = vi.fn()
   })
 
@@ -39,6 +41,9 @@ describe('MutagenForm.vue', () => {
     vi.clearAllMocks()
   })
 
+  // ============================================
+  // 1. UNIPROT ID VALIDATION
+  // ============================================
   describe('UniProt ID Validation', () => {
     it('should validate 6-character UniProt IDs', async () => {
       const seqInput = wrapper.find(SEQ_INPUT)
@@ -107,10 +112,14 @@ describe('MutagenForm.vue', () => {
     })
   })
 
+  // ============================================
+  // 2. FORM SUBMISSION
+  // ============================================
   describe('Form Submission', () => {
     it('should disable submit when form is invalid', async () => {
       const submitButton = wrapper.find('button[type="submit"]')
       
+      // Form is invalid (no data)
       expect(submitButton.attributes('disabled')).toBeDefined()
     })
 
@@ -120,8 +129,11 @@ describe('MutagenForm.vue', () => {
       
       await seqInput.setValue('P12345')
       
+      // Wait for validation
       await wrapper.vm.$nextTick()
       
+      // Check if submit is enabled (not disabled)
+      // Note: canSubmit also checks other conditions
       const isDisabled = submitButton.attributes('disabled')
       if (wrapper.vm.canSubmit) {
         expect(isDisabled).toBeUndefined()
@@ -129,6 +141,7 @@ describe('MutagenForm.vue', () => {
     })
 
     it('should prevent default form submission', async () => {
+      // Mock bounds API call
       const mockBoundsResponse = {
         ok: true,
         json: async () => ({ max: 1000 })
@@ -144,73 +157,96 @@ describe('MutagenForm.vue', () => {
         stopPropagation: stopPropagationSpy,
       }
       
+      // Fill form with valid data
       await wrapper.find(SEQ_INPUT).setValue('P12345')
       await wrapper.vm.$nextTick()
       
+      // Wait for bounds call
       await new Promise(resolve => setTimeout(resolve, 100))
       await wrapper.vm.$nextTick()
       
+      // Trigger submit with mock event
       await form.trigger('submit', mockEvent)
       
+      // Form should prevent default (even if submission is blocked)
+      // Note: In Vue Test Utils, the event might be automatically prevented
+      // This test verifies the form submission handler is wired up
     })
   })
 
+  // ============================================
+  // 9. BACKEND API INTEGRATION (MOCKED)
+  // ============================================
   describe('Backend API Integration', () => {
     beforeEach(() => {
+      // Mock router push
       router.push = vi.fn()
     })
 
     it('should submit standard form to /api/run endpoint', async () => {
+      // Mock bounds API call (happens before submission)
       const mockBoundsResponse = {
         ok: true,
         json: async () => ({ max: 1000 })
       }
+      // Mock submission response
       const mockSubmitResponse = {
         ok: true,
         json: async () => ({ job_id: 'test-job-123' })
       }
       
+      // Mock fetch to return bounds first, then submit response
       global.fetch = vi.fn()
-        .mockResolvedValueOnce(mockBoundsResponse) 
-        .mockResolvedValueOnce(mockSubmitResponse) 
+        .mockResolvedValueOnce(mockBoundsResponse) // bounds call
+        .mockResolvedValueOnce(mockSubmitResponse) // submit call
 
+      // Fill form
       await wrapper.find(SEQ_INPUT).setValue('P12345')
       await wrapper.vm.$nextTick()
 
+      // Submit form
       const form = wrapper.find('form')
       await form.trigger('submit')
       
+      // Wait for async operations
       await wrapper.vm.$nextTick()
       await new Promise(resolve => setTimeout(resolve, 200))
 
+      // Check API was called
       expect(global.fetch).toHaveBeenCalled()
+      // Find the /api/run call (should be after bounds call)
       const runCall = global.fetch.mock.calls.find(call => call[0].includes('/api/run'))
       expect(runCall).toBeDefined()
       expect(runCall[1].method).toBe('POST')
     })
 
     it('should submit custom PDB file to /api/upload-custom-pdb endpoint', async () => {
+      // Mock bounds API call
       const mockBoundsResponse = {
         ok: true,
         json: async () => ({ max: 1000 })
       }
+      // Mock chain detection
       const mockChainResponse = {
         ok: true,
         json: async () => ({ chains: ['A', 'B'] })
       }
+      // Mock submission response
       const mockSubmitResponse = {
         ok: true,
         json: async () => ({ job_id: 'custom-job-123' })
       }
       
       global.fetch = vi.fn()
-        .mockResolvedValueOnce(mockBoundsResponse) 
-        .mockResolvedValueOnce(mockChainResponse) 
-        .mockResolvedValueOnce(mockSubmitResponse) 
+        .mockResolvedValueOnce(mockBoundsResponse) // bounds call
+        .mockResolvedValueOnce(mockChainResponse) // chain detection (when file is set)
+        .mockResolvedValueOnce(mockSubmitResponse) // submit call
 
+      // Fill basic fields first (needed for bounds call)
       await wrapper.find(SEQ_INPUT).setValue('P12345')
       await wrapper.vm.$nextTick()
       
+      // Wait for bounds API call to complete
       await new Promise(resolve => setTimeout(resolve, 100))
       await wrapper.vm.$nextTick()
 
@@ -239,15 +275,19 @@ describe('MutagenForm.vue', () => {
       wrapper.vm.pdbChain = 'A'
       await wrapper.vm.$nextTick()
 
+      // Verify form is valid before submitting
       expect(wrapper.vm.canSubmit).toBe(true)
 
+      // Submit form
       const form = wrapper.find('form')
       await form.trigger('submit')
       
       await wrapper.vm.$nextTick()
       await new Promise(resolve => setTimeout(resolve, 200))
 
+      // Check API was called with correct endpoint
       expect(global.fetch).toHaveBeenCalled()
+      // Find the /api/upload-custom-pdb call
       const uploadCall = global.fetch.mock.calls.find(call => call[0] && call[0].includes('/api/upload-custom-pdb'))
       expect(uploadCall).toBeDefined()
     })
@@ -259,6 +299,7 @@ describe('MutagenForm.vue', () => {
       }
       global.fetch = vi.fn().mockResolvedValue(mockResponse)
 
+      // Fill and submit form
       await wrapper.find(SEQ_INPUT).setValue('P12345')
       await wrapper.vm.$nextTick()
 
@@ -268,20 +309,26 @@ describe('MutagenForm.vue', () => {
       await wrapper.vm.$nextTick()
       await new Promise(resolve => setTimeout(resolve, 200))
 
+      // Should navigate to processing page
+      // Note: This depends on your router implementation
+      // You might need to check router.push was called
     })
 
     it('should handle API errors gracefully', async () => {
       global.fetch = vi.fn().mockRejectedValue(new Error('Network error'))
 
+      // Fill form
       await wrapper.find(SEQ_INPUT).setValue('P12345')
       await wrapper.vm.$nextTick()
 
+      // Submit form
       const form = wrapper.find('form')
       await form.trigger('submit')
       
       await wrapper.vm.$nextTick()
       await new Promise(resolve => setTimeout(resolve, 100))
 
+      // Should show error message
       const errorMessage = wrapper.find('.error-message')
       expect(errorMessage.exists()).toBe(true)
       expect(wrapper.vm.submitError).toBeTruthy()
@@ -295,19 +342,23 @@ describe('MutagenForm.vue', () => {
       }
       global.fetch = vi.fn().mockResolvedValue(mockErrorResponse)
 
+      // Fill form
       await wrapper.find(SEQ_INPUT).setValue('P12345')
       await wrapper.vm.$nextTick()
 
+      // Submit form
       const form = wrapper.find('form')
       await form.trigger('submit')
       
       await wrapper.vm.$nextTick()
       await new Promise(resolve => setTimeout(resolve, 100))
 
+      // Should show error message
       expect(wrapper.vm.submitError).toBeTruthy()
     })
 
     it('should include correct form data in API request', async () => {
+      // Mock bounds API call
       const mockBoundsResponse = {
         ok: true,
         json: async () => ({ max: 1000 })
@@ -330,13 +381,17 @@ describe('MutagenForm.vue', () => {
       await wrapper.vm.$nextTick()
       await new Promise(resolve => setTimeout(resolve, 200))
 
+      // Check FormData was created with correct values
       expect(global.fetch).toHaveBeenCalled()
+      // Find the /api/run call
       const runCall = global.fetch.mock.calls.find(call => call[0].includes('/api/run'))
       expect(runCall).toBeDefined()
       expect(runCall[1].method).toBe('POST')
+      // FormData is passed as body, but hard to inspect directly
     })
 
     it('should set isSubmitting state during API call', async () => {
+      // Mock bounds call to resolve immediately
       const mockBoundsResponse = {
         ok: true,
         json: async () => ({ max: 1000 })
@@ -348,8 +403,8 @@ describe('MutagenForm.vue', () => {
       })
       
       global.fetch = vi.fn()
-        .mockResolvedValueOnce(mockBoundsResponse) 
-        .mockReturnValueOnce(submitPromise) 
+        .mockResolvedValueOnce(mockBoundsResponse) // bounds call resolves immediately
+        .mockReturnValueOnce(submitPromise) // submit call is delayed
 
       await wrapper.find(SEQ_INPUT).setValue('P12345')
       await wrapper.vm.$nextTick()
@@ -357,11 +412,14 @@ describe('MutagenForm.vue', () => {
       const form = wrapper.find('form')
       const submitTrigger = form.trigger('submit')
       
+      // Wait for bounds call to complete and submit to start
       await wrapper.vm.$nextTick()
       await new Promise(resolve => setTimeout(resolve, 50))
       
+      // Should be submitting (after bounds call completes)
       expect(wrapper.vm.isSubmitting).toBe(true)
       
+      // Resolve the submit fetch
       resolveSubmit({
         ok: true,
         json: async () => ({ job_id: 'test-job' })
@@ -371,10 +429,14 @@ describe('MutagenForm.vue', () => {
       await wrapper.vm.$nextTick()
       await new Promise(resolve => setTimeout(resolve, 50))
       
+      // Should not be submitting anymore
       expect(wrapper.vm.isSubmitting).toBe(false)
     })
   })
 
+  // ============================================
+  // 4. INLINE PDB UPLOAD + CHAIN
+  // ============================================
   describe('PDB upload section', () => {
     it('shows structure label, file input, tabs, and chain select on the main form', () => {
       expect(wrapper.find('.pdb-section-label').exists()).toBe(true)
@@ -398,6 +460,9 @@ describe('MutagenForm.vue', () => {
     })
   })
 
+  // ============================================
+  // 5. PDB FILE VALIDATION
+  // ============================================
   describe('PDB File Validation', () => {
     it('should validate PDB file extension', () => {
       const validExtensions = ['.pdb', '.ent', '.cif', '.mmcif']
@@ -418,9 +483,11 @@ describe('MutagenForm.vue', () => {
     })
 
     it('should validate file size (max 10MB)', () => {
+      // Valid size (5MB)
       const validFile = new File(['x'.repeat(5 * 1024 * 1024)], 'test.pdb', { type: 'text/plain' })
       expect(() => wrapper.vm.validatePdbFile(validFile)).not.toThrow()
       
+      // Invalid size (11MB)
       const invalidFile = new File(['x'.repeat(11 * 1024 * 1024)], 'test.pdb', { type: 'text/plain' })
       expect(() => wrapper.vm.validatePdbFile(invalidFile)).toThrow('PDB file is too large')
     })
@@ -439,6 +506,9 @@ describe('MutagenForm.vue', () => {
     })
   })
 
+  // ============================================
+  // 6. CHAIN VALIDATION
+  // ============================================
   describe('Chain Validation', () => {
     beforeEach(async () => {
       wrapper.vm.pdbFile = new File(['ATOM'], 't.pdb', { type: 'text/plain' })
@@ -468,8 +538,12 @@ describe('MutagenForm.vue', () => {
     })
   })
 
+  // ============================================
+  // 7. FILE UPLOAD HANDLING
+  // ============================================
   describe('File Upload Handling', () => {
     it('should handle file selection', async () => {
+      // Mock fetch for chain detection
       global.fetch = vi.fn().mockResolvedValue({
         ok: true,
         json: async () => ({ chains: ['A', 'B'] })
@@ -480,27 +554,32 @@ describe('MutagenForm.vue', () => {
       if (fileInput.exists()) {
         const file = new File(['ATOM      1  N   MET A   1'], 'test.pdb', { type: 'text/plain' })
         
+        // Set file directly on component (simulating file selection)
         wrapper.vm.pdbFile = file
         await wrapper.vm.$nextTick()
         
+        // Simulate the change event by calling the handler directly
         const mockEvent = {
           target: {
             files: [file]
           }
         }
         
+        // Call onPdbFileChange directly if accessible, or just verify file is set
         if (wrapper.vm.onPdbFileChange) {
           await wrapper.vm.onPdbFileChange(mockEvent)
           await wrapper.vm.$nextTick()
         }
         
+        // Wait for async chain detection
         await new Promise(resolve => setTimeout(resolve, 100))
         await wrapper.vm.$nextTick()
         
         expect(wrapper.vm.pdbFile).toBeTruthy()
         expect(wrapper.vm.pdbFile.name).toBe('test.pdb')
       } else {
-        expect(true).toBe(true) 
+        // If file input doesn't exist, skip
+        expect(true).toBe(true) // Placeholder
       }
     })
 
@@ -520,6 +599,7 @@ describe('MutagenForm.vue', () => {
       
       expect(wrapper.vm.pdbFile).toBeTruthy()
       
+      // Clear file
       wrapper.vm.pdbFile = null
       await wrapper.vm.$nextTick()
       

@@ -42,7 +42,7 @@ from services.job_storage import job_storage
 logger = get_logger(__name__)
 
 
-                                                                               
+# ── Redis helpers ────────────────────────────────────────────────────────────
 
 
 def _redis_client() -> redis.Redis:
@@ -68,7 +68,7 @@ def _next_cron_minute_zero(now: Optional[datetime] = None) -> datetime:
     return nxt
 
 
-                                                                               
+# ── Public API: enqueue ──────────────────────────────────────────────────────
 
 
 def enqueue_for_batch(
@@ -133,7 +133,7 @@ def enqueue_for_batch(
     }
 
 
-                                                                               
+# ── Public API: dispatch (called by Celery Beat) ─────────────────────────────
 
 
 def _drain_pending() -> List[dict]:
@@ -148,7 +148,7 @@ def _drain_pending() -> List[dict]:
     for raw in raw_list or []:
         try:
             records.append(json.loads(raw))
-        except Exception as e:                
+        except Exception as e:  # noqa: BLE001
             logger.exception("Skipping malformed batch record: %s (%r)", e, raw[:160] if raw else raw)
     return records
 
@@ -229,7 +229,7 @@ def dispatch_batch() -> dict:
                     f"Diamond batch {batch_id} running ({len(records)} queries).",
                 )
                 job_storage.append_log(jid, f"Included in Diamond batch {batch_id}.")
-            except Exception as e:                
+            except Exception as e:  # noqa: BLE001
                 msg = f"Skipping job {jid}: failed to read FASTA ({e})."
                 _blog(msg)
                 job_storage.append_log(jid, msg)
@@ -274,7 +274,7 @@ def dispatch_batch() -> dict:
 
     _blog(f"Diamond complete in {elapsed:.1f}s. Routing seqmsas…")
 
-                                                                                       
+    # Import here to keep this module importable from non-Celery contexts (tests, CLI).
     from tasks import run_rhapsody_from_seqmsa
 
     enqueued = 0
@@ -283,7 +283,7 @@ def dispatch_batch() -> dict:
         record_id = rec["fasta_record_id"]
         expected = os.path.join(seqmsa_outdir, f"{record_id}.seqmsa")
         if not os.path.isfile(expected):
-                                                                  
+            # No hits → Diamond produced no seqmsa for this query.
             msg = (f"No Diamond hits for job {jid} (expected {record_id}.seqmsa). "
                    "Marking failed: no homologues found.")
             _blog(msg)
@@ -296,11 +296,11 @@ def dispatch_batch() -> dict:
             )
             continue
 
-                                                                                
+        # Move the seqmsa from staging into the job's work_dir for traceability.
         job_seqmsa = os.path.join(rec["work_dir"], f"{record_id}.seqmsa")
         try:
             shutil.copy2(expected, job_seqmsa)
-        except Exception as e:                
+        except Exception as e:  # noqa: BLE001
             msg = f"Failed to copy seqmsa for {jid}: {e}"
             _blog(msg)
             job_storage.append_log(jid, msg)
@@ -327,7 +327,7 @@ def dispatch_batch() -> dict:
     return {"batch_id": batch_id, "queued": len(valid_records), "rhapsody_enqueued": enqueued}
 
 
-                                                                               
+# ── Public API: cleanup ──────────────────────────────────────────────────────
 
 
 def cleanup_old_batches(ttl_hours: Optional[int] = None) -> int:

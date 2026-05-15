@@ -1,4 +1,4 @@
-                      
+#!/usr/bin/env python3
 """
 Aggregate job metrics from disk (no database).
 
@@ -20,13 +20,13 @@ import json
 import os
 import sys
 
-                             
+# Allow imports from backend/
 _REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 _BACKEND = os.path.join(_REPO_ROOT, "backend")
 if _BACKEND not in sys.path:
     sys.path.insert(0, _BACKEND)
 
-                                                  
+# Load .env.backend when present (same as FastAPI)
 try:
     from pathlib import Path
     from dotenv import load_dotenv
@@ -36,7 +36,7 @@ try:
 except ImportError:
     pass
 
-from services.metrics import aggregate_metrics, format_report, write_summary              
+from services.metrics import aggregate_metrics, format_report, write_summary  # noqa: E402
 
 
 def main() -> int:

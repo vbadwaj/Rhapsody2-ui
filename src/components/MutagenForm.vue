@@ -3,7 +3,7 @@
     <div v-if="queueLimitToast" class="queue-limit-toast" role="alert" aria-live="polite">
       {{ queueLimitToast }}
     </div>
-    
+    <!-- Header -->
     <div class="header-section">
       <div class="header-bubble">
         <h1 class="logo">Rhapsody-2</h1>
@@ -16,9 +16,9 @@
   </div>
     </div>
 
-    
+    <!-- Main content -->
     <div class="content-section">
-      
+      <!-- Centered blurb (full width row) -->
       <div class="blurb-center-row">
         <p class="rhapsody-blurb">
           Rhapsody-2 predicts pathogenic missense variants using
@@ -28,7 +28,7 @@
           to perform In-Silico Saturation Mutagenesis and guide rational variant interpretation
         </p>
       </div>
-      
+      <!-- Form + video row -->
       <div class="content-row">
       <div class="form-container">
         <div class="glass">
@@ -79,7 +79,7 @@
     </div>
 
     <form v-show="formTab === 'new'" @submit="handleFormSubmit" novalidate>
-      
+      <!-- UniProt ID -->
       <label>
         Uniprot sequence ID:
         <div class="uniprot-autocomplete">
@@ -125,7 +125,7 @@
         Invalid UniProt ID. Examples: <code>A0A0A0MRZ7</code> or <code>P55773</code>
       </div>
 
-      
+      <!-- Structure: local file vs PDB ID (tabbed) -->
       <div class="pdb-section spaced-top">
         <label class="pdb-section-label">Structure <span class="pdb-opt">(optional)</span></label>
         <div
@@ -360,7 +360,7 @@
         {{ submitError }}
       </div>
 
-      
+      <!-- Diamond BLAST confirmation dialog: teleport to body so it overlays the full page -->
       <Teleport to="body">
         <div v-if="showDiamondDialog" class="diamond-dialog-backdrop" @click.self="showDiamondDialog = false">
           <div class="diamond-dialog" role="dialog" aria-modal="true" aria-labelledby="diamond-dialog-title">
@@ -383,7 +383,7 @@
         </div>
       </Teleport>
 
-      
+      <!-- Submit button -->
       <button
         type="submit"
         :disabled="!canSubmit"
@@ -396,10 +396,10 @@
         </div>
       </div>
 
-      
+      <!-- Video container -->
       <figure class="video-container">
         <div class="video-bg" aria-hidden="true">
-          <video class="bg-video" :src="bgVideo" autoplay loop muted playsinline></video>
+          <img class="bg-video" :src="bgImage" alt="" />
         </div>
         <figcaption class="video-caption">
           <span class="caption-icon" aria-hidden="true">i</span>
@@ -409,7 +409,7 @@
       </div>
     </div>
 
-    
+    <!-- Footer -->
     <div class="footer-section">
       <div class="footer-links">
         <a href="mailto:anupam.banerjee@stonybrook.edu" class="footer-link">anupam.banerjee@stonybrook.edu</a>
@@ -419,7 +419,7 @@
     </div>
   </div>
 
-  
+  <!-- Sequence comparison modal -->
   <SuggestionCompareModal
     v-if="compareTarget"
     :show="!!compareTarget"
@@ -437,13 +437,13 @@ import { apiUrl } from '../config/api.js'
 import { UNIPROT_PATTERN, normalizeUniprot, isValidUniprot } from '../lib/uniprot'
 import SuggestionCompareModal from './SuggestionCompareModal.vue'
 
-
+/** Custom job folder names are lowercase UUIDs (8-4-4-4-12 hex). */
 const CUSTOM_JOB_UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const CUSTOM_JOB_UUID_7_FIRST_RE =
   /^([0-9a-f]{7})-([0-9a-f]{4})-([0-9a-f]{4})-([0-9a-f]{4})-([0-9a-f]{12})$/
 
-
+/** 4-character PDB ID (e.g. 8FE5), same rule as backend PDB_CODE_RE */
 const PDB_ID_PATTERN = /^[0-9][A-Z0-9]{3}$/i
 
 function normalizePdbId(raw) {
@@ -452,7 +452,7 @@ function normalizePdbId(raw) {
   return s.trim()
 }
 import { useLogger } from '../utils/logger'
-import bgVideo from '../assets/Rhapsody_background.mp4'
+import bgImage from '../assets/background.png'
 
 const router = useRouter()
 const route = useRoute()
@@ -460,6 +460,7 @@ const { logger, userAction, formSubmission, apiCall, apiResponse } = useLogger('
 const allPredictionsDownloadUrl = apiUrl('/api/downloads/all-predictions')
 
 
+// Core fields
 const seq          = ref('')
 const seqInputEl   = ref(null)
 const seqInputFlash = ref(false)
@@ -474,47 +475,50 @@ let seqJustApplied = false
 const viewJobId = ref('')
 const openResultError = ref('')
 const openResultBusy = ref(false)
-const formTab = ref('new')  
+const formTab = ref('new')  // 'new' | 'open'
 
-const pdbStructureTab = ref('file') 
+// Custom PDB (optional): file upload and/or PDB ID fetch (mutually exclusive; UI tabs)
+const pdbStructureTab = ref('file') // 'file' | 'rcsb'
 const pdbFileInput = ref(null)
 const pdbFile = ref(null)
-
+/** Set after successful /api/detect-pdb-chains via pdbCode (normalized ID). */
 const rcsbLoadedCode = ref('')
 const pdbRcsbInput = ref('')
 const hasPdbStructureSource = computed(() => pdbFile.value != null || !!rcsbLoadedCode.value)
 const useCustomPdb = computed(() => hasPdbStructureSource.value)
 const canLoadFromRcsb = computed(() => PDB_ID_PATTERN.test(normalizePdbId(pdbRcsbInput.value)))
 const pdbChain = ref('')
-const availableChains   = ref([])       
-const chainRanges       = ref({})       
-const detectingChains   = ref(false)    
-
+const availableChains   = ref([])       // Available chains detected from uploaded PDB
+const chainRanges       = ref({})       // { chainId: { firstResidue, lastResidue } } from detect-pdb-chains
+const detectingChains   = ref(false)    // Loading state for chain detection
+/** API note when chains are filtered by UniProt + local Diamond DB (or filter skipped). */
 const chainFilterNote = ref('')
-const uniprotSuggestions   = ref([])    
+// UniProt suggestions from local DB
+const uniprotSuggestions   = ref([])    // [{ uniprot_id, identity, aligned_length, evalue, query_aligned, subject_aligned }]
 const suggestingUniprots   = ref(false)
 const suggestError         = ref('')
 const querySequence        = ref('')
-const compareTarget        = ref(null)  
-
+const compareTarget        = ref(null)  // suggestion object open in compare modal
+/** Expanded vs one-line “Show SeqMSA suggestions”. */
 const seqmsaSuggestionsExpanded = ref(true)
-
+/** Only list chips with identity strictly greater than this percent (“more than 90%”). */
 const SEQMSA_SUGGEST_MIN_PCT = 90
 const filteredUniprotSuggestions = computed(() =>
   uniprotSuggestions.value.filter((s) => Number(s.identity) > SEQMSA_SUGGEST_MIN_PCT)
 )
+// Dynamic bounds
 const boundsMax   = ref(null)
 const rangeStart  = ref(null)
 const rangeEnd    = ref(null)
 const showDiamondDialog = ref(false)
 
-
+/** Long structure hint (shown in custom popover; avoids slow native title tooltips) */
 const STRUCTURE_HINT_DETAIL =
   'If you provide a structure but leave UniProt empty we run Diamond BLAST to build the alignment before Rhapsody-2'
 
 const structureHintHostRef = ref(null)
 const structureHintOpen = ref(false)
-
+/** Hover: wait before opening so casual mouse movement does not flash the popover */
 const STRUCTURE_HINT_HOVER_DELAY_MS = 650
 const STRUCTURE_HINT_CLOSE_DELAY_MS = 200
 let structureHintLeaveTimer = null
@@ -552,6 +556,7 @@ function onStructureHintPointerLeave() {
 
 function onStructureHintClick(e) {
   if (structureHintCanHover()) {
+    // Keyboard / assistive click has detail 0; mouse still uses delayed hover only
     if (e.detail === 0) {
       structureHintOpen.value = !structureHintOpen.value
       e.stopPropagation()
@@ -599,6 +604,7 @@ onBeforeUnmount(() => {
 })
 
 watchEffect(() => {
+  // whenever seq changes to a valid uniprot, refresh bounds
   if (seq.value && isValidSeq.value) {
     fetchBoundsForSeq()
   }
@@ -643,11 +649,12 @@ watch(
         }
       }
     } catch {
-      
+      /* errors handled inside loaders */
     }
   },
 )
 
+// Form state
 const isSubmitting = ref(false)
 const submitError = ref('')
 const queueLimitToast = ref('')
@@ -663,9 +670,10 @@ function showQueueLimitToast(message) {
 }
 
 
+// Helpers
 const pdbFileName = computed(() => (pdbFile.value ? pdbFile.value.name : ''))
 
-
+/** Switch structure source tab; clears the other source and chain state. */
 function selectPdbStructureTab(tab) {
   if (pdbStructureTab.value === tab) return
   if (tab === 'file') {
@@ -685,12 +693,14 @@ function selectPdbStructureTab(tab) {
   pdbStructureTab.value = tab
 }
 
+// Validation
 const isValidSeq    = computed(() => isValidUniprot(seq.value))
 const isValidChain = computed(() => {
   if (!useCustomPdb.value) return true
   return pdbChain.value !== '' && availableChains.value.includes(pdbChain.value)
 })
 
+// Submit enabled? (Custom PDB + no UniProt → Diamond BLAST; UniProt optional in that case)
 const canSubmit = computed(() => {
   if (isSubmitting.value) return false
   const diamondMode = useCustomPdb.value && (!seq.value || !seq.value.trim())
@@ -904,6 +914,8 @@ function openCompare(s) {
 }
 
 function applySuggestedUniprot(uniprotId) {
+  // Keep the uploaded PDB in place — just pair it with the selected UniProt MSA
+  // Use seqJustApplied to suppress the autocomplete dropdown that watch(seq) would trigger
   seqJustApplied = true
   seq.value = uniprotId
   hideSeqSuggestions()
@@ -916,17 +928,21 @@ function identityClass(pident) {
   return 'badge-low'
 }
 
-
+/**
+ * Validates file before submission
+ */
 function validatePdbFile(file) {
   if (!file) {
     throw new Error('No PDB file selected')
   }
   
-  const maxSize = 10 * 1024 * 1024 
+  // Check file size (max 10MB)
+  const maxSize = 10 * 1024 * 1024 // 10MB
   if (file.size > maxSize) {
     throw new Error('PDB file is too large. Maximum size is 10MB.')
   }
   
+  // Check file extension
   const validExtensions = ['.pdb', '.ent', '.cif', '.mmcif']
   const lastDotIndex = file.name.lastIndexOf('.')
   
@@ -935,7 +951,7 @@ function validatePdbFile(file) {
   }
   
   const fileExtension = file.name.toLowerCase().substring(lastDotIndex).trim()
-  console.log('File name:', file.name, 'Extension:', fileExtension) 
+  console.log('File name:', file.name, 'Extension:', fileExtension) // Debug log
   
   if (!validExtensions.includes(fileExtension)) {
     throw new Error(`Invalid file type "${fileExtension}". Please upload a PDB, ENT, CIF, or mmCIF file.`)
@@ -944,7 +960,9 @@ function validatePdbFile(file) {
   return true
 }
 
-
+/**
+ * Submits job to the legacy demo endpoint (for PDB codes)
+ */
 async function submitLegacyJob(formData) {
   apiCall('POST', '/api/run', { formData: Object.fromEntries(formData) })
   
@@ -964,6 +982,7 @@ async function submitLegacyJob(formData) {
   const data = await response.json()
   apiResponse('POST', '/api/run', response.status, responseTime, { jobId: data.job_id })
   
+  // Navigate to results page for legacy jobs
   userAction('navigate_to_results', { jobId: data.job_id, type: 'legacy' })
   router.push({ 
     name: 'Results', 
@@ -1089,7 +1108,9 @@ async function ensureUniprotHasFragments(uniprotId) {
   throw new Error(extractErrorMessage(errorData, response))
 }
 
-
+/**
+ * Submits custom PDB file to the new processing endpoint
+ */
 async function submitCustomPdbJob(formData) {
   const response = await fetch((import.meta.env.VITE_API_BASE || '') + '/api/upload-custom-pdb', {
     method: 'POST',
@@ -1140,7 +1161,9 @@ async function submitCustomPdbJob(formData) {
   return data
 }
 
-
+/**
+ * Resolve custom job UUID: exact match, or first block with 7 hex digits (missing leading nibble).
+ */
 async function resolveCustomJobId(raw) {
   const id = raw.trim().toLowerCase()
   if (CUSTOM_JOB_UUID_RE.test(id)) {
@@ -1160,7 +1183,9 @@ async function resolveCustomJobId(raw) {
   return { error: 'invalid' }
 }
 
-
+/**
+ * Open result page for a given job ID (custom PDB jobs)
+ */
 async function goToResult() {
   openResultError.value = ''
   const raw = viewJobId.value?.trim()
@@ -1188,7 +1213,9 @@ async function goToResult() {
   }
 }
 
-
+/**
+ * After user confirms Diamond BLAST dialog: submit custom PDB without UniProt ID
+ */
 async function confirmDiamondAndSubmit() {
   showDiamondDialog.value = false
   if (!pdbFile.value && !rcsbLoadedCode.value) return
@@ -1227,8 +1254,11 @@ function handleFormSubmit(event) {
   return false
 }
 
-
+/**
+ * Main form submission handler with comprehensive error handling
+ */
 async function onSubmit() {
+  // Prevent double submission
   if (!canSubmit.value || isSubmitting.value) {
     logger.warn('Form submission blocked - already submitting or invalid state', {
       canSubmit: canSubmit.value,
@@ -1237,6 +1267,7 @@ async function onSubmit() {
     return
   }
   
+  // Log form submission start
   formSubmission('MutagenForm', {
     seq: seq.value,
     useCustomPdb: useCustomPdb.value,
@@ -1245,6 +1276,7 @@ async function onSubmit() {
     pdbRcsb: !!rcsbLoadedCode.value,
   })
   
+  // Clear previous errors
   submitError.value = ''
   isSubmitting.value = true
   
@@ -1288,24 +1320,29 @@ async function onSubmit() {
       )
       await submitCustomPdbJob(formData)
     } else {
+      // Default mode - use legacy endpoint
       console.log(`Submitting default analysis for UniProt: ${seq.value}`)
+      // Guard against unknown IDs so we don't navigate to an empty results page.
       await ensureUniprotHasFragments(seq.value)
       
+      // Submit to legacy endpoint
       await submitLegacyJob(formData)
     }
     
   } catch (error) {
     console.error('Form submission error:', error)
     
+    // Set user-friendly error message
     submitError.value = toErrorMessage(error)
     
+    // Don't navigate on error - let user fix and retry
     
   } finally {
     isSubmitting.value = false
   }
 }
 
-
+/** FastAPI/Pydantic 422 detail[] → readable text (avoids bare "Field required"). */
 function formatValidationDetailArray(detail) {
   if (!Array.isArray(detail) || detail.length === 0) return null
   const skipLoc = new Set(['body', 'query', 'path', 'header', 'cookie'])
@@ -1369,6 +1406,8 @@ function toErrorMessage(error) {
   const status = typeof error === 'object' && error !== null ? error.status : null
   if (status === 429 && msg.trim()) {
     showQueueLimitToast(msg)
+    // Queue-limit message is already shown as a fixed-position toast; suppress the
+    // inline copy so the form does not grow taller and push the header off-screen.
     return ''
   }
   if (msg.trim()) return msg

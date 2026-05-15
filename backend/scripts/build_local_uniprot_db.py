@@ -1,4 +1,4 @@
-                      
+#!/usr/bin/env python3
 """
 Build a local Diamond database from all UniProt PDB structures in FRAGMENT_BASE_PATH.
 
@@ -29,7 +29,7 @@ AA_NAMES = {
     'ARG': 'R', 'SER': 'S', 'THR': 'T', 'VAL': 'V', 'TRP': 'W', 'TYR': 'Y',
 }
 
-                                                  
+# Matches AF-{UNIPROT}-F1-model_v4 directory names
 FOLDER_RE = re.compile(r'^AF-([A-Z0-9]+)-F\d+-model_v4$')
 
 
@@ -76,10 +76,10 @@ def main():
         if not os.path.isdir(folder):
             continue
 
-                                                        
+        # PDB lives directly in the folder as {name}.pdb
         pdb_path = os.path.join(folder, f"{name}.pdb")
         if not os.path.isfile(pdb_path):
-                                      
+            # Try _orinum_bfac variant
             candidates = [f for f in os.listdir(folder) if f.endswith(".pdb") and "orinum" not in f]
             if not candidates:
                 continue
@@ -91,13 +91,13 @@ def main():
 
     print(f"Found {len(entries)} UniProt sequences.")
 
-                 
+    # Write FASTA
     with open(OUTPUT_FASTA, 'w') as f:
         for uniprot_id, seq in entries:
             f.write(f">{uniprot_id}\n{seq}\n")
     print(f"FASTA written to {OUTPUT_FASTA}")
 
-                            
+    # Build Diamond database
     db_prefix = OUTPUT_DB.replace('.dmnd', '')
     cmd = [DIAMOND_BIN, "makedb", "--in", OUTPUT_FASTA, "--db", db_prefix, "--threads", "8"]
     print(f"Building Diamond database: {' '.join(cmd)}")

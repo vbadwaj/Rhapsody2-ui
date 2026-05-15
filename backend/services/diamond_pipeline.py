@@ -121,7 +121,7 @@ def _run_and_stream_log(job_id: str, cmd, prefix_stdout: str, prefix_stderr: str
     return proc.returncode, "\n".join(stdout_lines), "\n".join(stderr_lines)
 
 
-                                                                               
+# ───────────────────────────── public API ────────────────────────────────────
 
 
 def prepare_query_for_batch(
@@ -176,8 +176,8 @@ def prepare_query_for_batch(
     pdb_stem = "".join(c if c.isalnum() or c in "_-" else "_" for c in pdb_stem) or "query"
     job_storage.append_log(job_id, f"PDB display stem: {pdb_stem}")
 
-                                                                                   
-                                                                             
+    # Preserve uploaded bytes inside the job dir so the original /tmp upload can be
+    # cleaned up by FastAPI's TemporaryFile cleanup without losing the input.
     job_upload_pdb = os.path.join(work_dir, "upload.pdb")
     shutil.copy2(uploaded_pdb_path, job_upload_pdb)
 
@@ -194,7 +194,7 @@ def prepare_query_for_batch(
         f"Working PDB created: {pdb_stem}.pdb (chain {chain_param!r}, {working_residues} residues, ATOM-only, no HETATM)."
     )
 
-                                                                                  
+    # Extract FASTA with a UUID-tagged header so the batch can route .seqmsa back.
     record_id = fasta_record_id_for_job(job_id)
     query_fasta = os.path.join(work_dir, f"{record_id}.fasta")
     cmd_fasta = [
@@ -269,7 +269,7 @@ def run_rhapsody_for_job(
 
         chain_param = chain if chain else "A"
 
-                                                                        
+        # Validate working PDB ↔ seqmsa length before touching Rhapsody.
         working_residues = _count_pdb_residues(working_pdb_path)
         seqmsa_width = _get_seqmsa_width(seqmsa_path)
         job_storage.append_log(
@@ -306,7 +306,7 @@ def run_rhapsody_for_job(
 
         shutil.copytree(config.RHAPSODY_DIR, job_rhapsody_dir, ignore=_ignore_artifacts)
 
-                                                                                               
+        # Place working PDB at code_run/{stem}.pdb and seqmsa at code_run/lib/MSA/{stem}.seqmsa
         job_msa_dir = os.path.join(job_rhapsody_dir, "lib", "MSA")
         os.makedirs(job_msa_dir, exist_ok=True)
         rhapsody_pdb = os.path.join(job_rhapsody_dir, f"{pdb_stem}.pdb")

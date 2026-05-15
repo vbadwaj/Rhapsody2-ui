@@ -1,5 +1,5 @@
 <template>
-  
+  <!-- Vue Router will swap in MutagenForm or MutagenResult here -->
   <router-view/>
 </template>
 

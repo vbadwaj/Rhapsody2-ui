@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router'
 
+// Lazy-load components
 const MutagenForm = () =>
     import ('../components/MutagenForm.vue')
 const MutagenResult = () =>
@@ -37,14 +38,17 @@ const router = createRouter({
             name: 'JobNotFound',
             component: JobNotFoundPage,
         },
+        // Catch-all → send unknown routes back to the form
         { path: '/:pathMatch(.*)*', redirect: { name: 'Form' } }
     ],
     scrollBehavior(to, from, saved) {
+        // restore previous scroll on back/forward, else go to top
         if (saved) return saved
         return { top: 0 }
     }
 })
 
+// Optional page-view metrics (append to DATA_ROOT/metrics/page_views.jsonl via API)
 router.afterEach((to) => {
     const base = (import.meta.env.VITE_API_BASE || '').replace(/\/$/, '')
     const url = `${base}/api/metrics/pageview`
@@ -55,7 +59,7 @@ router.afterEach((to) => {
             navigator.sendBeacon(url, blob)
             return
         }
-    } catch (_) {  }
+    } catch (_) { /* fall through */ }
     fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -64,6 +68,7 @@ router.afterEach((to) => {
     }).catch(() => {})
 })
 
+// Same regex as in the form (6- or 10-char UniProt accession)
 const UNIPROT_RX =
     /^([OPQ]\d[A-Z0-9]{3}\d|[A-NR-Z]\d[A-Z][A-Z0-9]{2}\d(?:[A-Z0-9]{3}\d)?)$/i
 
@@ -73,10 +78,11 @@ function firstQueryValue(param) {
     return String(v).trim()
 }
 
+// Guard: block direct links to /results or /processing if input is missing/invalid
 router.beforeEach((to) => {
     if (to.name === 'Results' || to.name === 'Processing') {
         const job = firstQueryValue(to.query.job)
-        if (job) return 
+        if (job) return // Allow if job ID is present (Diamond / custom jobs)
 
         const seq = firstQueryValue(to.query.seq)
         if (!seq || !UNIPROT_RX.test(seq)) {

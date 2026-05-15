@@ -6,9 +6,9 @@ import { ref, onMounted, watch, onBeforeUnmount, computed } from 'vue'
 const el = ref(null)
 
 const props = defineProps({
-  positions: { type: Array, required: true },   
-  aaList:    { type: Array, required: true },   
-  matrix:    { type: Array, required: true },   
+  positions: { type: Array, required: true },   // [1,2,...]
+  aaList:    { type: Array, required: true },   // ['A','C',...,'Y']
+  matrix:    { type: Array, required: true },   // aaList x positions
   title:     { type: String, default: '' },
   height:    { type: Number, default: 460 },
 
@@ -20,10 +20,12 @@ const props = defineProps({
 
   gapBg:         { type: String, default: '#f2f2f2' },
 
+  // numeric tick spacing: set 1 for 1,2,3,4...
   xDtick:        { type: Number, default: 3 }
 })
 
-
+/* --------- helpers --------- */
+// Use clamped values for plotting only (NOT for WT detection)
 function clampMatrix () {
   const EPS = 1e-5, lo = 0, hi = 1
   return props.matrix.map(row =>
@@ -36,32 +38,36 @@ function clampMatrix () {
   )
 }
 
+// Create matrix with artificial gaps for cell separation
 function createMatrixWithGaps() {
   const clamped = clampMatrix()
   const ordered = clamped.map(row => colOrder.value.map(idx => row[idx] ?? null))
   
+  // Add gaps by inserting rows/columns with null values
   const withGaps = []
   for (let i = 0; i < ordered.length; i++) {
     const row = []
     for (let j = 0; j < ordered[i].length; j++) {
       row.push(ordered[i][j])
       if (j < ordered[i].length - 1) {
-        row.push(null) 
+        row.push(null) // Gap between columns
       }
     }
     withGaps.push(row)
     if (i < ordered.length - 1) {
-      withGaps.push(new Array(row.length).fill(null)) 
+      withGaps.push(new Array(row.length).fill(null)) // Gap between rows
     }
   }
   
   return withGaps
 }
 
+// EXACT WT detection per your rule: value === 0 means WT.
+// If a column has no zero, WT stays '' for that column.
 function buildWTMapFromZeros(matrix, aaList) {
   const rows = aaList.length
   const cols = rows ? (matrix[0]?.length || 0) : 0
-  const map = new Map() 
+  const map = new Map() // colIndex (original) -> WT letter
   for (let c = 0; c < cols; c++) {
     let wt = ''
     for (let r = 0; r < rows; r++) {
@@ -79,7 +85,7 @@ const PALETTE = {
 }
 const whiteToBrandScale = [
   [0.00000, '#ffffff'],
-  [0.00001, '#ffffff'], 
+  [0.00001, '#ffffff'], // Force white at very low values
   [0.001,   '#D48D92'],
   [0.25,    '#A6B4CC'],
   [0.50,    '#BCA2B3'],
@@ -87,6 +93,7 @@ const whiteToBrandScale = [
   [1.00,    '#8DCDED']
 ]
 
+// Sorted x for display, plus a mapping from sorted index -> original column
 const posSorted = computed(() => {
   const arr = [...props.positions].map(Number).filter(Number.isFinite)
   return Array.from(new Set(arr)).sort((a,b)=>a-b)
@@ -98,7 +105,7 @@ const colOrder = computed(() =>
 const minX = computed(() => posSorted.value[0] ?? 0)
 const maxX = computed(() => posSorted.value[posSorted.value.length - 1] ?? 0)
 
-
+/** Full step padding each side so outer heatmap cells and axis spine do not overlap */
 const xPad = computed(() => {
   const xs = posSorted.value
   if (xs.length < 2) return 1
@@ -116,6 +123,7 @@ const dynamicHeight = computed(() => {
   return Math.max(props.height, perRow * props.aaList.length + padding)
 })
 
+// Reorder matrix columns to match posSorted
 function orderMatrix(z) {
   return z.map(row => colOrder.value.map(idx => row[idx] ?? null))
 }
@@ -133,12 +141,14 @@ function buildTextMatrixFromWTMap(wtMap) {
   )
 }
 
-
+/* --------- draw --------- */
 function draw () {
   if (!el.value) return
 
+  // WT detection uses RAW matrix (no clamping)
   const wtMap      = buildWTMapFromZeros(props.matrix, props.aaList)
 
+  // For plotting we use clamped values and ordered columns
   const zOrdered   = orderMatrix(clampMatrix())
   const textMatrix = buildTextMatrixFromWTMap(wtMap)
 
@@ -146,13 +156,14 @@ function draw () {
     x: posSorted.value,
     y: props.aaList,
     z: zOrdered,
-    text: textMatrix,                                           
+    text: textMatrix,                                           // "WT→Mut"
     type: 'heatmap',
     colorscale: whiteToBrandScale,
     zmin: props.zMin,
     zmax: props.zMax,
-    xgap: 3,  
-    ygap: 3,  
+    // Add cell gaps using Plotly's built-in properties
+    xgap: 3,  // Horizontal gap in pixels
+    ygap: 3,  // Vertical gap in pixels
     colorbar: {
       title: {
         text: props.colorbarTitle || 'Pathogenicity',
@@ -217,7 +228,7 @@ function draw () {
     },
 
     paper_bgcolor: '#fefefe',
-    plot_bgcolor: '#e0e0e0'  
+    plot_bgcolor: '#e0e0e0'  // Light gray background for visible cell borders
   }
 
   const config = {

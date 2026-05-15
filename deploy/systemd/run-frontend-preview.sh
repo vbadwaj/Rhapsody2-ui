@@ -1,3 +1,5 @@
+#!/usr/bin/env bash
+# Vite preview for systemd — same conda Node env as start.sh (frontend section).
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

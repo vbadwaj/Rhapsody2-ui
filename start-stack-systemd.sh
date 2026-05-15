@@ -1,3 +1,23 @@
+#!/usr/bin/env bash
+# start-stack-systemd.sh — start Redis + Celery + FastAPI + Vite preview via systemd (no tmux).
+#
+# One-time install (copies units into /etc/systemd/system):
+#   bash deploy/systemd/install.sh
+#
+# Then run:
+#   ./start-stack-systemd.sh
+#
+# Optional: also enable on boot:
+#   ./start-stack-systemd.sh --enable
+#
+# Stop:
+#   sudo systemctl stop sat-mutagen.target
+#
+# Units use:
+#   • Python venv: ~/venvs/sat-mutagen-backend (override in unit drop-in or reinstall from repo)
+#   • Frontend:    deploy/systemd/run-frontend-preview.sh → conda ~/.conda/envs/nodejs22
+#
+# See RUNBOOK.md
 
 set -euo pipefail
 

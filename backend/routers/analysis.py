@@ -11,8 +11,8 @@ from services.metrics import record_event
 
 logger = logging.getLogger(__name__)
 
-                                                                                
-                                                                 
+# ── Diamond / Rhapsody job submission ─────────────────────────────────────────
+# Celery + Redis required in production — no in-process fallback.
 
 def _submit_diamond(job_id, pdb_path, email, start, end, chain, filename):
     try:
@@ -59,7 +59,7 @@ def _submit_rhapsody(job_id, pdb_path, uniprot_id, email, start, end, chain):
             ),
         ) from exc
 
-                        
+# Create router instance
 router = APIRouter()
 
 def _outputs_dir_for_job(job_id: str):
@@ -127,7 +127,7 @@ def _find_orinum_bfac_pdb_path(outputs_dir: Optional[str]) -> Optional[str]:
             return found[0]
     return None
 
-                
+# Regex patterns
 UNIPROT_RE = re.compile(r"^([OPQ]\d[A-Z0-9]{3}\d|[A-NR-Z]\d[A-Z][A-Z0-9]{2}\d(?:[A-Z0-9]{3}\d)?)$",re.IGNORECASE)
 PDB_CODE_RE = re.compile(r"^[0-9][A-Z0-9]{3}$")
 CHAIN_RE = re.compile(r"^[AB]$")
@@ -188,7 +188,7 @@ async def run_mutagenesis(
         elif usePdb == "file":
             if not pdbFile:
                 raise HTTPException(status_code=400, detail="PDB file is required when usePdb='file'.")
-                                                      
+            # (optional) read a bit to prove we got it
             _ = await pdbFile.read(1000)
         else:
             raise HTTPException(status_code=400, detail="usePdb must be 'code' or 'file'.")
@@ -218,7 +218,7 @@ async def run_mutagenesis(
 
 @router.get("/jobs/{job_id}")
 def get_job(job_id: str):
-                                                   
+    # no storage yet; just echo a fake finished job
     return JobStatus(job_id=job_id, status="done", message="Finished (demo).",
                      preview={"note": "Replace with real status lookup."})
 
@@ -236,7 +236,7 @@ async def upload_custom_pdb(
     """Upload a PDB file or fetch one by 4-character RCSB ID (files.rcsb.org), then run the same pipeline."""
     try:
         email = (email or "").strip() or None
-                                                                                                         
+        # UniProt ID optional: when missing, backend will run Diamond BLAST (PDB → FASTA → Diamond → MSA)
         uniprot_id = None
         if uniprotId and uniprotId.strip():
             uniprot_id = uniprotId.strip().upper()
@@ -266,7 +266,7 @@ async def upload_custom_pdb(
                 raise HTTPException(status_code=400, detail="Empty PDB upload")
             uploaded_filename = upload_fn or "upload.pdb"
         
-                                                                                          
+        # Basic range validation on server (final guard). Frontend will validate strictly.
         rng = None
         if start is not None and end is not None:
             try:
@@ -282,21 +282,21 @@ async def upload_custom_pdb(
             except ValueError:
                 raise HTTPException(status_code=400, detail="start and end must be integers")
 
-                                                       
+        # Save uploaded or downloaded bytes temporarily
         with tempfile.NamedTemporaryFile(delete=False, suffix='.pdb') as temp_file:
             temp_file.write(content)
             uploaded_pdb_path = temp_file.name
         
-                                                         
+        # Extract chain from uploaded PDB if not provided
         detected_chain = chain.strip() if chain else None
         if not detected_chain:
             chains = processing_service.parse_pdb_chains(uploaded_pdb_path)
             if chains:
-                detected_chain = chains[0]                            
+                detected_chain = chains[0]  # Use first detected chain
             else:
-                detected_chain = 'A'                    
+                detected_chain = 'A'  # Default fallback
 
-                                                                     
+        # Enforce per-requester queue caps before creating a new job.
         requester_ip = _extract_requester_ip(request)
         job_kind = "diamond" if uniprot_id is None else "rhapsody"
         active_count = job_storage.count_active_jobs_for_requester(requester_ip, job_kind)
@@ -313,7 +313,7 @@ async def upload_custom_pdb(
                 ),
             )
 
-                                                                                    
+        # Create job using service (uniprot_id can be None for PDB-only submissions)
         job_id = job_storage.create_job(
             uniprot_id,
             email,
@@ -321,7 +321,7 @@ async def upload_custom_pdb(
             requester_ip=requester_ip,
             job_kind=job_kind,
         )
-                                                                                     
+        # Persist PDB label for status API + return visits (URL may only have ?job=…)
         pdb_display_stem = os.path.splitext(os.path.basename(uploaded_filename))[0]
         if pdb_display_stem:
             job_storage.update_job_pdb_id(job_id, pdb_display_stem)
@@ -339,11 +339,11 @@ async def upload_custom_pdb(
         except Exception:
             logger.debug("Failed to record custom job metric", exc_info=True)
 
-                                                                                              
+        # Start background processing: PDB-only (Diamond → batched) vs custom PDB with UniProt
         next_dispatch_at = None
         status_str = "processing"
         if uniprot_id is None:
-                                                                                                        
+            # UniProt empty + custom PDB → Diamond batch (Celery worker prepares FASTA, beat dispatches)
             start_arg = rng[0] if rng is not None else None
             end_arg = rng[1] if rng is not None else None
             _submit_diamond(job_id, uploaded_pdb_path, email or "", start_arg, end_arg, detected_chain, uploaded_filename)
@@ -394,7 +394,7 @@ def get_custom_job_status(job_id: str):
     """Get status of custom PDB processing job. If job is not in memory (e.g. after restart), resolve from disk when outputs exist."""
     job = job_storage.get_job(job_id)
     if job:
-                                                                                        
+        # Fill chain from disk log if not set (e.g. job created before chain was stored)
         if getattr(job, "chain", None) is None or job.chain == "":
             chain_from_log = job_storage.get_chain_from_disk_log(job_id)
             if chain_from_log is not None:
@@ -416,7 +416,7 @@ def get_custom_job_status(job_id: str):
         return job
     outputs_dir = _outputs_dir_for_job(job_id)
     if outputs_dir and os.path.isfile(os.path.join(outputs_dir, "predictions.txt")):
-                                                                       
+        # Infer PDB ID and chain from disk (e.g. after backend restart)
         pdbs = sorted(
             f for f in (os.listdir(outputs_dir) or [])
             if f.lower().endswith(".pdb")
@@ -529,12 +529,12 @@ def get_custom_job_logs(job_id: str, offset: int = 0):
 
 _ALLOWED_STRUCTURE_EXTENSIONS = (".pdb", ".ent", ".cif", ".mmcif")
 
-                                                                                    
+# Diamond chain filter (fallback when AF F1 is missing): BLAST-style loose defaults.
 _DIAMOND_CHAIN_FILTER_MIN_PIDENT = float(os.getenv("DIAMOND_CHAIN_FILTER_MIN_PIDENT", "35"))
 _DIAMOND_CHAIN_FILTER_MIN_ALN_LEN = int(os.getenv("DIAMOND_CHAIN_FILTER_MIN_ALN_LEN", "30"))
 
-                                                                                            
-                                                                                                         
+# AlphaFold F1 chain filter: align to the same bar as high-confidence SeqMSA chips in the UI
+# (MutagenForm SEQMSA_SUGGEST_MIN_PCT = 90). ``30`` below is minimum *aligned column count*, not percent.
 _AF_CHAIN_FILTER_MIN_PIDENT = float(os.getenv("AF_CHAIN_FILTER_MIN_PIDENT", "90"))
 _AF_CHAIN_FILTER_MIN_ALN_LEN = int(os.getenv("AF_CHAIN_FILTER_MIN_ALN_LEN", "30"))
 
@@ -722,8 +722,8 @@ def _diamond_blastp_sequence_hits(
                     subject_aligned_raw = parts[6] if len(parts) >= 7 else ""
                     qstart = int(parts[7]) if len(parts) >= 8 else 1
                     sstart = int(parts[8]) if len(parts) >= 9 else 1
-                                                                            
-                                                                        
+                    # Re-align stripped sequences with LCS so gaps appear at
+                    # the correct insertion/deletion points for display.
                     q_raw = query_aligned_raw.replace("-", "")
                     s_raw = subject_aligned_raw.replace("-", "")
                     display_q, display_s = _realign_for_display(q_raw, s_raw)
@@ -948,7 +948,7 @@ async def detect_pdb_chains(
                 pass
 
 
-                                                                               
+# ─── UniProt suggestion via local pre-built Diamond DB ───────────────────────
 
 def _pdb_to_fasta_inline(pdb_path: str, chain: str) -> str:
     """Extract FASTA sequence for a given chain from a PDB file (ATOM CA only, first model)."""
@@ -971,7 +971,7 @@ def _pdb_to_fasta_inline(pdb_path: str, chain: str) -> str:
                 continue
             if line[12:16].strip() != "CA":
                 continue
-                                                                       
+            # Chain filter: if chain specified, only include that chain
             pdb_chain = line[21:22].strip()
             if chain and pdb_chain != chain:
                 continue
@@ -1029,7 +1029,7 @@ async def suggest_uniprot(
             with open(pdb_path, "wb") as f:
                 f.write(data)
 
-                                                  
+        # Extract sequence for the requested chain
         try:
             seq = _pdb_to_fasta_inline(pdb_path, chain.strip())
         except Exception as e:

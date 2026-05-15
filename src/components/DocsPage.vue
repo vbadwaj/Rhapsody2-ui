@@ -67,7 +67,7 @@
       </header>
 
       <main class="docs-content" ref="contentRef">
-        
+        <!-- Getting started -->
         <section id="overview" class="doc-section">
           <h1 class="doc-h1">Documentation</h1>
           <h2 class="doc-h2">1. Rhapsody-2 web application</h2>
@@ -315,7 +315,7 @@ watch(theme, (t) => {
   try {
     localStorage.setItem(THEME_KEY, t)
   } catch {
-    
+    /* ignore */
   }
 })
 
@@ -327,7 +327,7 @@ function scrollTo(id) {
     try {
       history.replaceState(null, '', '#' + id)
     } catch {
-      
+      /* ignore */
     }
   }
 }

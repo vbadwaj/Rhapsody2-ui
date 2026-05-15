@@ -73,7 +73,7 @@ def run_diamond(
             chain=chain,
             uploaded_pdb_filename=uploaded_pdb_filename,
         )
-    except Exception as exc:                
+    except Exception as exc:  # noqa: BLE001
         logger.exception("enqueue_for_batch failed for job %s", job_id)
         job_storage.update_job_status(
             job_id, "failed",
@@ -82,7 +82,7 @@ def run_diamond(
         )
         raise
     finally:
-                                                                               
+        # Always clean up the temporary upload (we copied it into the job dir).
         try:
             if uploaded_pdb_path and os.path.exists(uploaded_pdb_path):
                 os.remove(uploaded_pdb_path)
@@ -96,7 +96,7 @@ def diamond_batch_dispatch():
     from services.diamond_batch import dispatch_batch
     try:
         return dispatch_batch()
-    except Exception as exc:                
+    except Exception as exc:  # noqa: BLE001
         logger.exception("diamond_batch_dispatch failed: %s", exc)
         raise
 
@@ -107,7 +107,7 @@ def diamond_batch_cleanup():
     from services.diamond_batch import cleanup_old_batches
     try:
         return cleanup_old_batches()
-    except Exception as exc:                
+    except Exception as exc:  # noqa: BLE001
         logger.exception("diamond_batch_cleanup failed: %s", exc)
         raise
 

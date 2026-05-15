@@ -7,7 +7,7 @@
       @keydown.esc.capture="$emit('close')"
     >
       <div class="scm-modal" role="dialog" aria-modal="true" :aria-labelledby="titleId">
-        
+        <!-- Header -->
         <div class="scm-header">
           <div class="scm-header-text">
             <h3 :id="titleId" class="scm-title">Sequence comparison</h3>
@@ -20,7 +20,7 @@
           </button>
         </div>
 
-        
+        <!-- Stats row -->
         <div class="scm-stats">
           <div class="scm-stat">
             <span class="scm-stat-label" title="Identical positions over the aligned region (HSP) only">Identity</span>
@@ -40,7 +40,7 @@
           </div>
         </div>
 
-        
+        <!-- Alignment blocks -->
         <div class="scm-aln-wrap">
           <div v-if="!hasAlignment" class="scm-no-aln">
             Alignment strings not available for this hit.
@@ -52,21 +52,21 @@
               class="scm-block"
               :style="{ '--scm-label-w': `${LABEL_W}ch`, '--scm-pos-w': `${POS_W}ch` }"
             >
-              
+              <!-- Query row -->
               <div class="scm-aln-row">
                 <span class="scm-lbl scm-col-lbl">Query</span>
                 <span class="scm-num scm-col-pos">{{ block.qStart }}</span>
                 <span class="scm-seq-inline scm-col-seq">{{ block.query.join('') }}</span>
                 <span class="scm-num scm-col-end">{{ block.qEnd }}</span>
               </div>
-              
+              <!-- Match row -->
               <div class="scm-aln-row scm-match-row">
                 <span class="scm-lbl scm-col-lbl"></span>
                 <span class="scm-num scm-col-pos"></span>
                 <span class="scm-seq-inline scm-col-seq scm-match-line">{{ block.query.map((ch, j) => matchChar(ch, block.subject[j])).join('') }}</span>
                 <span class="scm-num scm-col-end"></span>
               </div>
-              
+              <!-- Subject row -->
               <div class="scm-aln-row">
                 <span class="scm-lbl scm-col-lbl">{{ suggestion.uniprot_id }}</span>
                 <span class="scm-num scm-col-pos">{{ block.sStart }}</span>
@@ -78,7 +78,7 @@
           <p class="scm-hsp-note">Identity % is calculated over the aligned region shown above (best HSP), not the full protein length.</p>
         </div>
 
-        
+        <!-- Actions -->
         <div class="scm-actions">
           <button type="button" class="scm-btn-copy" @click="copyAlignment">
             {{ copied ? 'Copied!' : 'Copy alignment' }}
@@ -197,7 +197,7 @@ async function copyAlignment() {
     copied.value = true
     if (copyTimer) clearTimeout(copyTimer)
     copyTimer = setTimeout(() => { copied.value = false }, 2000)
-  } catch {  }
+  } catch { /* ignore */ }
 }
 </script>
 

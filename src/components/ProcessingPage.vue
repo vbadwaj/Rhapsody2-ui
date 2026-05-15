@@ -60,7 +60,7 @@
           </p>
         </div>
 
-        
+        <!-- DNA helix animation for all running jobs -->
         <div v-if="jobStatus === 'processing' || jobStatus === 'queued' || isQueuedForBatch" class="dna-loader" aria-label="Loading">
           <div class="strand a">
             <span v-for="i in 20" :key="'a'+i" class="dot" :style="{ '--i': i }"></span>
@@ -135,6 +135,7 @@ import { apiUrl } from '../config/api.js'
 const router = useRouter()
 const route = useRoute()
 
+// State
 const jobId      = ref('')
 const uniprotId  = ref('')
 const pdbName    = ref('')
@@ -145,14 +146,15 @@ const errorDetails  = ref('')
 const isRefreshing  = ref(false)
 const linkCopied    = ref(false)
 const jobIdCopied   = ref(false)
-
+/** ISO timestamp of next Diamond batch dispatch (only set while status = queued_for_batch) */
 const nextDispatchAt = ref('')
 const nowMs = ref(Date.now())
 
 
+// True when running Rhapsody2 (PDB + UniProt), false for Diamond BLAST
 const isRhapsodyJob = computed(() => !!uniprotId.value)
 
-
+/** Human-readable countdown to the next Diamond batch dispatch. Falls back gracefully when unknown. */
 const batchCountdownText = computed(() => {
   if (!nextDispatchAt.value) return ''
   const target = Date.parse(nextDispatchAt.value)
@@ -219,7 +221,7 @@ let statusInterval = null
 let countdownInterval = null
 
 
-
+/** @returns {Promise<boolean>} false if navigated away (job not found) */
 async function fetchJobStatus() {
   try {
     isRefreshing.value = true

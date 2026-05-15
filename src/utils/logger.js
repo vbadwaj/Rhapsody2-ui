@@ -1,3 +1,4 @@
+// Vue.js logging utility with structured logging
 class Logger {
   constructor(context = 'app') {
     this.context = context
@@ -24,6 +25,7 @@ class Logger {
   _log(level, message, data = {}) {
     const logEntry = this._createLogEntry(level, message, data)
     
+    // Console logging with colors
     const colors = {
       debug: '#888',
       info: '#2196F3',
@@ -37,12 +39,19 @@ class Logger {
       data
     )
     
+    // In production, you might want to send logs to a service
     if (process.env.NODE_ENV === 'production') {
       this._sendToLogService(logEntry)
     }
   }
 
   _sendToLogService(logEntry) {
+    // Example: Send to your logging service
+    // fetch('/api/logs', {
+    //   method: 'POST',
+    //   headers: { 'Content-Type': 'application/json' },
+    //   body: JSON.stringify(logEntry)
+    // }).catch(err => console.error('Failed to send log:', err))
   }
 
   debug(message, data = {}) {
@@ -61,6 +70,7 @@ class Logger {
     this._log('error', message, data)
   }
 
+  // Vue-specific logging methods
   componentLifecycle(componentName, lifecycle, data = {}) {
     this.info(`Component ${lifecycle}`, {
       component: componentName,
@@ -111,14 +121,19 @@ class Logger {
   }
 }
 
+// Create global logger instance
 const logger = new Logger('mutagen-ui')
 
+// Vue 3 plugin for automatic logging
 export const LoggingPlugin = {
   install(app) {
+    // Add logger to global properties
     app.config.globalProperties.$logger = logger
     
+    // Add logger to provide/inject
     app.provide('logger', logger)
     
+    // Log app initialization
     logger.info('Vue application initialized', {
       version: app.version,
       mode: process.env.NODE_ENV
@@ -126,6 +141,7 @@ export const LoggingPlugin = {
   }
 }
 
+// Vue composition API composable
 export function useLogger(context = 'component') {
   const componentLogger = new Logger(context)
   
@@ -144,7 +160,9 @@ export function useLogger(context = 'component') {
   }
 }
 
+// HTTP interceptor for automatic API logging
 export function setupApiLogging(axiosInstance) {
+  // Request interceptor
   axiosInstance.interceptors.request.use(
     (config) => {
       const startTime = Date.now()
@@ -163,6 +181,7 @@ export function setupApiLogging(axiosInstance) {
     }
   )
 
+  // Response interceptor
   axiosInstance.interceptors.response.use(
     (response) => {
       const responseTime = Date.now() - response.config.metadata.startTime

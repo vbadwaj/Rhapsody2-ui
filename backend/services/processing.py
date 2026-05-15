@@ -26,13 +26,13 @@ class ProcessingService:
     """Service for handling custom PDB processing"""
     
     def __init__(self):
-                                               
+        # Use config instead of hardcoded paths
         self.COMMON_RESIDUES_SCRIPT = config.COMMON_RESIDUES_SCRIPT
         self.RHAPSODY_SCRIPT = config.RHAPSODY_SCRIPT
         self.RHAPSODY_DIR = config.RHAPSODY_DIR
         self.PDB_LIB_DIR = config.PDB_LIB_DIR
         self.MSA_LIB_DIR = config.MSA_LIB_DIR
-                                      
+        # Diamond BLAST (for PDB-only)
         self.DIAMOND_BIN = getattr(config, "DIAMOND_BIN", None) or "diamond"
         self.DIAMOND_DB = getattr(config, "DIAMOND_DB", None)
         self.PDB_TO_FASTA_SCRIPT = getattr(config, "PDB_TO_FASTA_SCRIPT", None)
@@ -81,20 +81,20 @@ class ProcessingService:
                     if not in_first_model or not line.startswith("ATOM  "):
                         continue
                     try:
-                        chain = line[21].strip() or " "                                  
+                        chain = line[21].strip() or " "  # Column 21, empty becomes space
                         chains.add(chain)
                     except (IndexError, ValueError):
                         continue
         except Exception as e:
             log_with_context(logger, logging.WARNING, f"Failed to parse PDB chains", pdb_path=pdb_path, error=str(e))
             return []
-                                                       
+        # Sort chains: space first, then alphabetically
         sorted_chains = sorted(chains, key=lambda x: (x != " ", x))
         return sorted_chains
     
     def parse_pdb_chains_with_ranges(self, pdb_path):
         """Parse PDB and return list of { chain_id, first_residue, last_residue }. Uses first model only (MODEL/ENDMDL)."""
-        chain_min_max = {}                               
+        chain_min_max = {}  # chain -> (min_res, max_res)
         in_first_model = True
         try:
             with open(pdb_path, 'r', encoding='utf-8', errors='replace') as fh:
@@ -133,12 +133,12 @@ class ProcessingService:
         """
         fragments = []
         
-                                                                                 
+        # Pattern to match fragment files: AF-{uniprot_id}-F{number}-model_v4.pdb
         pattern = os.path.join(self.PDB_LIB_DIR, f"AF-{uniprot_id}-F*-model_v4.pdb")
         pdb_files = glob.glob(pattern)
         
         for pdb_path in sorted(pdb_files):
-                                                                                 
+            # Extract fragment name (e.g., "F1" from "AF-P12345-F1-model_v4.pdb")
             basename = os.path.basename(pdb_path)
             match = re.search(rf"AF-{re.escape(uniprot_id)}-F(\d+)-model_v4\.pdb", basename)
             if not match:
@@ -147,7 +147,7 @@ class ProcessingService:
             fragment_name = f"F{match.group(1)}"
             msa_path = os.path.join(self.MSA_LIB_DIR, basename.replace('.pdb', '.seqmsa'))
             
-                                                   
+            # Parse PDB to get actual residue range
             residue_range = self._parse_pdb_residue_range(pdb_path)
             if residue_range is None:
                 log_with_context(logger, logging.WARNING, f"Could not parse residue range for fragment", fragment=fragment_name, pdb_path=pdb_path)
@@ -164,25 +164,25 @@ class ProcessingService:
         frag_start, frag_end = frag_range
         custom_min, custom_max = custom_range
         
-                            
+        # Calculate coverage
         overlap_start = max(custom_min, frag_start)
         overlap_end = min(custom_max, frag_end)
         overlap_length = max(0, overlap_end - overlap_start + 1)
         custom_length = custom_max - custom_min + 1
         coverage_ratio = overlap_length / custom_length if custom_length > 0 else 0.0
         
-                                                         
+        # Calculate padding (only for overlapping region)
         left_padding = max(0, custom_min - frag_start)
         right_padding = max(0, frag_end - custom_max)
         total_padding = left_padding + right_padding
         
-                                 
+        # Calculate balance score
         if total_padding > 0:
             balance_score = 1.0 - (abs(left_padding - right_padding) / max(total_padding, 1))
         else:
-            balance_score = 0.5                       
+            balance_score = 0.5  # No padding, neutral
         
-                                                                                           
+        # Combined score: coverage is primary, padding is secondary, balance is tie-breaker
         score = (coverage_ratio * 10000) + (total_padding * 10) + balance_score
         
         return (score, coverage_ratio, total_padding, balance_score)
@@ -191,11 +191,11 @@ class ProcessingService:
         """Select the best fragment for a custom PDB based on coverage and padding.
         Returns (fragment_name, pdb_path, msa_path) or None if no fragments found.
         """
-                                               
+        # Parse custom PDB to get residue range
         custom_range = self._parse_pdb_residue_range(custom_pdb_path)
         if custom_range is None:
             log_with_context(logger, logging.WARNING, f"Could not parse custom PDB residue range, falling back to F1", job_id=job_id, custom_pdb=custom_pdb_path)
-                             
+            # Fall back to F1
             f1_pdb = os.path.join(self.PDB_LIB_DIR, f"AF-{uniprot_id}-F1-model_v4.pdb")
             f1_msa = os.path.join(self.MSA_LIB_DIR, f"AF-{uniprot_id}-F1-model_v4.seqmsa")
             if os.path.exists(f1_pdb):
@@ -205,18 +205,18 @@ class ProcessingService:
         custom_min, custom_max = custom_range
         job_storage.append_log(job_id, f"Custom PDB residue range: {custom_min}-{custom_max}")
         
-                                          
+        # Discover all available fragments
         fragments = self._discover_fragments(uniprot_id)
         if not fragments:
             log_with_context(logger, logging.WARNING, f"No fragments found, falling back to F1", job_id=job_id, uniprot_id=uniprot_id)
-                             
+            # Fall back to F1
             f1_pdb = os.path.join(self.PDB_LIB_DIR, f"AF-{uniprot_id}-F1-model_v4.pdb")
             f1_msa = os.path.join(self.MSA_LIB_DIR, f"AF-{uniprot_id}-F1-model_v4.seqmsa")
             if os.path.exists(f1_pdb):
                 return ("F1", f1_pdb, f1_msa)
             return None
         
-                             
+        # Score each fragment
         scored_fragments = []
         for frag_name, frag_pdb, frag_msa, frag_range in fragments:
             score, coverage, padding, balance = self._score_fragment(frag_range, custom_range)
@@ -234,10 +234,10 @@ class ProcessingService:
                 balance=balance
             )
         
-                                       
+        # Sort by score (highest first)
         scored_fragments.sort(key=lambda x: x[0], reverse=True)
         
-                              
+        # Select best fragment
         best = scored_fragments[0]
         best_frag_name, best_frag_pdb, best_frag_msa, best_frag_range, best_coverage, best_padding, best_balance = best[1:]
         
@@ -310,9 +310,9 @@ class ProcessingService:
 
     def process_custom_pdb_diamond(self, job_id: str, uploaded_pdb_path: str, email: str, start: int = None, end: int = None, chain: str = 'A'):
         """PDB-only path: extract sequence from PDB, run Diamond BLAST to build MSA, then Rhapsody."""
-        uniprot_id = None                                    
+        uniprot_id = None  # PDB-only jobs have no UniProt ID
         try:
-                                     
+            # Validate Diamond config
             if not all([self.DIAMOND_BIN, self.DIAMOND_DB, self.PDB_TO_FASTA_SCRIPT, self.DIAMOND_TO_SEQMSA_SCRIPT]):
                 raise RuntimeError(
                     "Diamond BLAST pipeline is not configured. Set DIAMOND_BIN, DIAMOND_DB, "
@@ -342,7 +342,7 @@ class ProcessingService:
             chain_param = chain if chain else 'A'
             pdb_stem = os.path.splitext(os.path.basename(uploaded_pdb_path))[0]
 
-                                                                                                
+            # Step A: PDB → FASTA (header named query_temp so Diamond outputs query_temp.seqmsa)
             job_storage.update_job_status(job_id, "processing", "Extracting sequence from PDB...")
             job_storage.append_log(job_id, "[1/3] Running pdb_to_fasta...")
             query_fasta = os.path.join(work_dir, "query.fasta")
@@ -366,7 +366,7 @@ class ProcessingService:
                 raise RuntimeError("pdb_to_fasta produced no output")
             job_storage.append_log(job_id, "pdb_to_fasta completed.")
 
-                                             
+            # Step B: Diamond BLAST → .seqmsa
             job_storage.update_job_status(job_id, "processing", "Searching for similar proteins...")
             job_storage.append_log(job_id, "[2/3] Running Diamond BLAST (this may take a few minutes)...")
             seqmsa_dir = os.path.join(work_dir, "seqmsa")
@@ -390,7 +390,7 @@ class ProcessingService:
             if not os.path.exists(seqmsa_src) or os.path.getsize(seqmsa_src) == 0:
                 raise FileNotFoundError(f"Diamond did not produce {pdb_stem}.seqmsa")
 
-                                                    
+            # Step C: Prepare PDB + MSA for Rhapsody
             job_storage.update_job_status(job_id, "processing", "Generating predictions...")
             job_storage.append_log(job_id, "[3/3] Running Rhapsody pipeline...")
             job_msa_dir = os.path.join(job_rhapsody_dir, "lib", "MSA")
@@ -416,7 +416,7 @@ class ProcessingService:
             if not os.path.exists(predictions_file):
                 raise FileNotFoundError("Rhapsody did not produce predictions.txt")
 
-                                                                  
+            # Copy outputs (PDB-only uses query_temp as base name)
             shutil.copy2(predictions_file, os.path.join(outputs_dir, "predictions.txt"))
             shutil.copy2(temp_pdb_dest, os.path.join(outputs_dir, f"{pdb_stem}.pdb"))
             shutil.copy2(temp_seqmsa, os.path.join(outputs_dir, f"{pdb_stem}.seqmsa"))
@@ -472,8 +472,8 @@ class ProcessingService:
                 file_size=os.path.getsize(uploaded_pdb_path) if os.path.exists(uploaded_pdb_path) else 0
             )
             
-                               
-                                         
+            # Update job status
+            # Prepare per-job directories
             job_root = os.path.join(config.DATA_ROOT, "jobs", job_id)
             outputs_dir = os.path.join(job_root, "outputs")
             work_dir = os.path.join(job_root, "work")
@@ -481,7 +481,7 @@ class ProcessingService:
             os.makedirs(work_dir, exist_ok=True)
             job_storage.set_job_outputs_dir(job_id, outputs_dir)
             
-                                                             
+            # Create a separate copy of code_run for this job
             job_rhapsody_dir = os.path.join(job_root, "code_run")
             job_storage.append_log(job_id, f"Creating job-specific rhapsody directory: {job_rhapsody_dir}")
             log_with_context(
@@ -498,30 +498,30 @@ class ProcessingService:
             shutil.copytree(self.RHAPSODY_DIR, job_rhapsody_dir)
             job_storage.append_log(job_id, f"Created job-specific rhapsody directory")
             
-                                                                                        
-                                                                                      
+            # Modify rhapsody2_red.py in the job-specific copy to accept chain parameter
+            # This way we don't modify the template file, preserving it for other uses
             job_rhapsody_script_path = os.path.join(job_rhapsody_dir, "rhapsody2_red.py")
             if os.path.exists(job_rhapsody_script_path):
                 with open(job_rhapsody_script_path, 'r') as f:
                     script_content = f.read()
                 
-                                                                  
+                # Check if already modified (has --chain argument)
                 if '--chain' not in script_content:
-                                                                    
+                    # Modify main function signature to accept chain
                     script_content = script_content.replace(
                         'def main(pdb_file):',
                         'def main(pdb_file, chain=\'A\'):'
                     )
-                                                                 
-                                                                                                             
-                                                                                 
-                                                                                                   
-                                                                                  
+                    # Modify dyn_saturation call to include chain
+                    # Find the line with dyn_saturation.py and add --chain parameter before the closing quote
+                    # Match: run_command(f"...-o saturation_mutagenesis_dyn.tsv")
+                    # Replace: run_command(f"...-o saturation_mutagenesis_dyn.tsv --chain {chain}")
+                    # Use simple string replacement to avoid regex escaping issues
                     script_content = script_content.replace(
                         '-o saturation_mutagenesis_dyn.tsv")',
                         '-o saturation_mutagenesis_dyn.tsv --chain {chain}")'
                     )
-                                                            
+                    # Replace the main block to use argparse
                     old_main_pattern = r'if __name__ == "__main__":\s+if len\(sys\.argv\) != 2:.*?main\(sys\.argv\[1\]\)'
                     new_main_block = '''if __name__ == "__main__":
     import argparse
@@ -536,8 +536,8 @@ class ProcessingService:
                         f.write(script_content)
                     job_storage.append_log(job_id, f"Modified rhapsody2_red.py to accept chain parameter")
             
-                                                                          
-                                                                                             
+            # Ensure all lib subdirectories exist in job-specific code_run
+            # (scripts will create files in these directories: Shannon, PSIC, GNM, ANM, etc.)
             lib_subdirs = [
                 "MSA", "GNM", "ANM", "MSF", "PRS", "MeanCorr", "Hinge",
                 "blast", "PSIC", "Shannon/gaps", "Shannon/nogaps", "Stride"
@@ -548,13 +548,13 @@ class ProcessingService:
             
             job_msa_dir = os.path.join(job_rhapsody_dir, "lib", "MSA")
             
-                                                        
+            # Update paths to use job-specific directory
             job_rhapsody_script = os.path.join(job_rhapsody_dir, "rhapsody2_red.py")
 
             job_storage.update_job_status(job_id, "processing", "Preparing alignments...")
             job_storage.append_log(job_id, "[1/2] Running alignment to create temp PDB/MSA…")
             
-                                                                    
+            # Select best fragment based on custom PDB residue range
             fragment_result = self._select_best_fragment(uniprot_id, uploaded_pdb_path, job_id)
             if fragment_result is None:
                 error_msg = f"No fragments found for UniProt ID: {uniprot_id}"
@@ -586,9 +586,9 @@ class ProcessingService:
             
             log_with_context(logger, logging.INFO, f"All required files validated successfully", job_id=job_id, uniprot_id=uniprot_id)
 
-                                                
+            # Step 1: Run common_residues_msa.py
             job_storage.update_job_status(job_id, "processing", "Running sequence alignment...")
-                                                                                 
+            # Write temp MSA directly to job-specific code_run/lib/MSA/ directory
             temp_seqmsa_path = os.path.join(job_msa_dir, f"{uniprot_id}_temp.seqmsa")
             chain_param = chain if chain else "A"
             cmd1 = (
@@ -616,7 +616,7 @@ class ProcessingService:
             result1 = subprocess.run(cmd1, shell=True, capture_output=True, text=True, cwd=work_dir)
             execution_time = (datetime.now() - start_time).total_seconds()
             
-                                   
+            # Log subprocess output
             if result1.stdout:
                 for line in result1.stdout.strip().split('\n'):
                     if line.strip():
@@ -651,7 +651,7 @@ class ProcessingService:
                 execution_time=execution_time
             )
             
-                                                                                         
+            # The script creates temp_validate_band.pdb in the working directory; move it
             temp_pdb_source = os.path.join(work_dir, "temp_validate_band.pdb")
             temp_pdb_dest = os.path.join(job_rhapsody_dir, f"{uniprot_id}_temp.pdb")
             temp_seqmsa = os.path.join(job_msa_dir, f"{uniprot_id}_temp.seqmsa")
@@ -679,7 +679,7 @@ class ProcessingService:
                 job_storage.append_log(job_id, error_msg)
                 raise FileNotFoundError(error_msg)
 
-                                        
+            # Validate non-empty outputs
             temp_pdb_size = os.path.getsize(temp_pdb_source) if os.path.exists(temp_pdb_source) else 0
             temp_msa_size = os.path.getsize(temp_seqmsa) if os.path.exists(temp_seqmsa) else 0
             if temp_pdb_size == 0 or temp_msa_size == 0:
@@ -699,7 +699,7 @@ class ProcessingService:
                     f"Check input chains and uploaded PDB content."
                 )
             
-                                                        
+            # Move the PDB file to the expected location
             log_with_context(
                 logger, logging.INFO,
                 f"Moving temporary PDB file to destination",
@@ -714,8 +714,8 @@ class ProcessingService:
             job_storage.append_log(job_id, f"Moved temp PDB to {temp_pdb_dest}")
             job_storage.append_log(job_id, f"MSA file already in place at {temp_seqmsa}")
 
-                                                                                                     
-                                                                                         
+            # temp_validate_band is a subset of the AlphaFold PDB (usually chain A), not the uploaded
+            # chain id (e.g. M). Rhapsody must use the chain letter present in this file.
             chains_in_aligned = self.parse_pdb_chains(temp_pdb_dest)
             if len(chains_in_aligned) == 1:
                 rhapsody_chain = chains_in_aligned[0]
@@ -728,10 +728,10 @@ class ProcessingService:
             else:
                 rhapsody_chain = chain if chain else "A"
 
-                                                            
+            # Also copy aligned artifacts to per-job outputs
             try:
                 aligned_copy = os.path.join(outputs_dir, f"{uniprot_id}_temp.pdb")
-                os.replace(temp_pdb_dest, temp_pdb_dest)                               
+                os.replace(temp_pdb_dest, temp_pdb_dest)  # no-op to ensure path exists
                 shutil.copy2(temp_pdb_dest, aligned_copy)
                 if os.path.exists(temp_seqmsa):
                     shutil.copy2(temp_seqmsa, os.path.join(outputs_dir, f"{uniprot_id}_temp.seqmsa"))
@@ -749,7 +749,7 @@ class ProcessingService:
                 final_seqmsa_size=os.path.getsize(temp_seqmsa)
             )
             
-                                                                      
+            # Step 2: Run rhapsody2_red.py with detailed error logging
             job_storage.update_job_status(job_id, "processing", "Generating predictions...")
             job_storage.append_log(job_id, "[2/2] Running Rhapsody pipeline…")
             job_storage.append_log(job_id, "This step will run multiple scripts: dyn_saturation.py → psic_saturation.py → shannon_saturation.py → rsa_blosum_saturation.py → predict_red.py → heatmap_withavg.py → replace_bfactor.py")
@@ -764,13 +764,13 @@ class ProcessingService:
                 input_pdb_size=os.path.getsize(temp_pdb_dest)
             )
             
-                                       
+            # Check if input PDB exists
             if not os.path.exists(temp_pdb_dest):
                 error_msg = f"Input PDB file not found: {temp_pdb_dest}"
                 log_with_context(logger, logging.ERROR, error_msg, job_id=job_id, uniprot_id=uniprot_id)
                 raise FileNotFoundError(error_msg)
             
-                                                                            
+            # Run the full rhapsody2_red.py pipeline using job-specific copy
             chain_param = rhapsody_chain if rhapsody_chain else "A"
             if chain_param == " ":
                 chain_param = "' '"
@@ -794,21 +794,21 @@ class ProcessingService:
             result2 = subprocess.run(cmd2, shell=True, capture_output=True, text=True, cwd=job_rhapsody_dir)
             execution_time = (datetime.now() - start_time).total_seconds()
             
-                                                                      
+            # Log subprocess output (limit to avoid overwhelming logs)
             if result2.stdout:
                 lines = result2.stdout.strip().split('\n')
-                for line in lines[-50:]:                 
+                for line in lines[-50:]:  # Last 50 lines
                     if line.strip():
                         job_storage.append_log(job_id, f"  > {line}")
             if result2.stderr:
                 lines = result2.stderr.strip().split('\n')
-                for line in lines[-50:]:                 
+                for line in lines[-50:]:  # Last 50 lines
                     if line.strip():
                         job_storage.append_log(job_id, f"  ! {line}")
             
             job_storage.append_log(job_id, f"✓ Rhapsody pipeline finished in {execution_time:.1f}s (return code: {result2.returncode})")
             
-                                          
+            # Log all output for debugging
             log_with_context(
                 logger, logging.DEBUG,
                 f"rhapsody2_red.py execution output",
@@ -844,7 +844,7 @@ class ProcessingService:
                 execution_time=execution_time
             )
             
-                                                                                              
+            # Check for final output file (intermediate files are deleted by rhapsody2_red.py)
             
             expected_files = [
                 "predictions.txt"
@@ -910,10 +910,10 @@ class ProcessingService:
                 file_info=file_info
             )
 
-                                                         
+            # Copy generated artifacts to per-job outputs
             try:
                 shutil.copy2(predictions_file, os.path.join(outputs_dir, "predictions.txt"))
-                                               
+                # Optional TSVs/PNGs if present
                 for name in [
                     "saturation_mutagenesis_psic.tsv",
                     "saturation_mutagenesis_shannon.tsv",
@@ -924,7 +924,7 @@ class ProcessingService:
                     src = os.path.join(job_rhapsody_dir, name)
                     if os.path.exists(src):
                         shutil.copy2(src, os.path.join(outputs_dir, name))
-                          
+                # Heatmaps
                 for fname in os.listdir(job_rhapsody_dir):
                     if fname.startswith("heatmap_") and fname.endswith(".png"):
                         shutil.copy2(os.path.join(job_rhapsody_dir, fname), os.path.join(outputs_dir, fname))
@@ -937,7 +937,7 @@ class ProcessingService:
             except Exception:
                 pass
             
-                                                                         
+            # Update job status to completed (stop after predictions.txt)
             job_storage.update_job_status(job_id, "completed", "Predictions generated successfully.")
             job_storage.append_log(job_id, "Done: predictions.txt ready")
             return
@@ -953,7 +953,7 @@ class ProcessingService:
             )
             
         except Exception as e:
-                                         
+            # Update job status to failed
             job_storage.update_job_status(job_id, "failed", "Analysis failed. See details below.", str(e))
             
             log_with_context(
@@ -968,7 +968,7 @@ class ProcessingService:
             )
             
         finally:
-                                    
+            # Clean up uploaded file
             if os.path.exists(uploaded_pdb_path):
                 try:
                     os.remove(uploaded_pdb_path)
@@ -988,7 +988,7 @@ class ProcessingService:
                         uploaded_file=uploaded_pdb_path,
                         cleanup_error=str(cleanup_error)
                     )
-                                                                                                    
+            # Clean up job-specific rhapsody directory (reconstruct path in case of early exception)
             try:
                 job_root = os.path.join(config.DATA_ROOT, "jobs", job_id)
                 job_rhapsody_dir = os.path.join(job_root, "code_run")
@@ -1009,8 +1009,8 @@ class ProcessingService:
                     uniprot_id=uniprot_id,
                     cleanup_error=str(cleanup_error)
                 )
-                                            
-                                                        
+            # Clean up job working directory
+            # work_dir cleanup retained to avoid clutter
 
-                                                           
+# Global instance (in production, use dependency injection)
 processing_service = ProcessingService()

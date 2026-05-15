@@ -4,19 +4,21 @@ import { ref, onMounted, onBeforeUnmount, watch, computed } from 'vue'
 const el = ref(null)
 
 const props = defineProps({
-  positions:   { type: Array,  required: true },   
-  aaList:      { type: Array,  required: true },   
-  matrix:      { type: Array,  required: true },   
+  positions:   { type: Array,  required: true },   // original order
+  aaList:      { type: Array,  required: true },   // ['A','C',...,'Y']
+  matrix:      { type: Array,  required: true },   // aaList x positions
 
   title:       { type: String, default: 'Average Pathogenicity' },
   height:      { type: Number, default: 400 },
   yMax:        { type: Number, default: 1 },
 
+  // label every Nth x tick as <AA_with_zero><pos> (M1, E3, …)
   xtickStep:   { type: Number, default: 2 },
 
   bg:          { type: String,  default: '#f5f5f7' }
 })
 
+// column means (ignore nulls)
 function columnMeans(matrix) {
   const rows = matrix.length, cols = rows ? matrix[0].length : 0
   const out = new Array(cols).fill(null)
@@ -31,6 +33,7 @@ function columnMeans(matrix) {
   return out
 }
 
+// first AA in a column that is ~0
 function zeroLettersFromMatrix(matrix, aaList) {
   const rows = matrix.length, cols = rows ? matrix[0].length : 0
   const EPS = 1e-12
@@ -44,6 +47,7 @@ function zeroLettersFromMatrix(matrix, aaList) {
   return letters
 }
 
+// ticks (0, step, 2*step, …)
 const tickIdx  = computed(() => {
   const s = Math.max(1, props.xtickStep)
   return props.positions.map((_, i) => i).filter(i => i % s === 0)
@@ -152,6 +156,7 @@ function draw() {
     displayModeBar: false
   }
 
+  // Use Plotly instead of ZingChart
   import('plotly.js-dist-min').then(Plotly => {
     Plotly.default.react(el.value, traces, layout, config)
   })

@@ -8,7 +8,7 @@ from bisect import bisect_left
 from schemas import FragmentInfo, FragmentBounds
 from config import config
 
-                        
+# Create router instance
 router = APIRouter()
 
 _UNIPROT_DIR_RE = re.compile(r"^AF-([A-Z0-9]+)-F\d+-model_v4$")
@@ -44,7 +44,7 @@ def _get_uniprot_index(force_refresh: bool = False) -> List[str]:
 
     return _uniprot_index
 
-                  
+# Helper functions
 def _norm_uniprot(uniprot_id: str) -> str:
     return (uniprot_id or "").strip().upper()
 
@@ -100,7 +100,7 @@ def _resolve_fragment_orinum_bfac_only(uniprot_id: str, fragment: str) -> Option
     return matches[0] if matches else None
 
 
-                                      
+# New routes with uniprot_id parameter
 @router.get("/fragment-data/{uniprot_id}/{fragment}/predictions")
 def get_fragment_predictions(uniprot_id: str, fragment: str):
     """Get predictions.txt for a specific fragment"""
@@ -148,7 +148,7 @@ def get_fragment_info(uniprot_id: str, fragment: str):
     if not os.path.exists(fragment_dir):
         raise HTTPException(status_code=404, detail=f"Fragment {fragment} not found for {uniprot_id}")
     
-                                    
+    # Check what files are available
     files = os.listdir(fragment_dir) if os.path.exists(fragment_dir) else []
     
     return FragmentInfo(
@@ -159,7 +159,7 @@ def get_fragment_info(uniprot_id: str, fragment: str):
         has_pdb=f"AF-{uniprot_id}-{fragment}-model_v4.pdb" in files
     )
 
-                                                                                     
+# Backward compatibility routes - default to Q07878 (must come after specific routes)
 @router.get("/fragment-data/{fragment}/predictions")
 def get_fragment_predictions_legacy(fragment: str):
     """Get predictions.txt for a specific fragment (legacy route, defaults to Q07878)"""
@@ -207,7 +207,7 @@ def get_fragment_info_legacy(fragment: str):
     if not os.path.exists(fragment_dir):
         raise HTTPException(status_code=404, detail=f"Fragment {fragment} not found")
     
-                                    
+    # Check what files are available
     files = os.listdir(fragment_dir) if os.path.exists(fragment_dir) else []
     
     return FragmentInfo(
@@ -228,9 +228,9 @@ def list_fragments(uniprot_id: str):
     fragments = []
     try:
         for name in os.listdir(base):
-                                                                       
+            # Look for directories matching AF-{uniprot_id}-F*-model_v4
             if name.startswith(f"AF-{uniprot_id}-F") and name.endswith("-model_v4"):
-                                                                  
+                # Extract fragment number (e.g., "F1", "F2", etc.)
                 import re
                 match = re.search(r'-(F\d+)-model_v4$', name)
                 if match:
@@ -241,7 +241,7 @@ def list_fragments(uniprot_id: str):
     if not fragments:
         raise HTTPException(status_code=404, detail=f"No fragments found for {uniprot_id}")
     
-                                                           
+    # Sort fragments by number (F1, F2, ..., F10, F11, ...)
     fragments.sort(key=lambda f: int(f[1:]))
     
     return {
@@ -262,7 +262,7 @@ def suggest_uniprots(q: str = Query(default="", min_length=0), limit: int = Quer
     if not ids:
         return {"query": needle, "suggestions": [], "count": 0}
 
-                                                                        
+    # Prefix lookup on sorted IDs using bisect (fast for large indexes).
     start = bisect_left(ids, needle)
     out: List[str] = []
     for i in range(start, len(ids)):
@@ -273,7 +273,7 @@ def suggest_uniprots(q: str = Query(default="", min_length=0), limit: int = Quer
         if len(out) >= limit:
             break
 
-                                                                     
+    # Friendly fallback: if no prefix matches, try substring matches.
     if not out:
         for current in ids:
             if needle in current:
@@ -295,29 +295,29 @@ def get_fragment_bounds(uniprot_id: str):
     if not os.path.exists(base):
         raise HTTPException(status_code=404, detail="Fragment base path not found")
 
-                                                                    
+    # Collect fragments for this UniProt by scanning directory names
     fragments: List[Dict[str, int]] = []
     max_end = 0
 
     try:
         for name in os.listdir(base):
-                                                                                                           
+            # Accept patterns like: Q07878_200-1600, Q07878-200-1600, or just folders containing uniprot id
             if uniprot_id not in name:
                 continue
             start, end = None, None
-                                                          
+            # Try to parse patterns containing a range a-b
             parts = name.replace(uniprot_id, "").replace("__", "_")
-                                             
+            # Extract first occurrence of N-N
             import re
             m = re.search(r"(\d+)[-_](\d+)", parts)
             if m:
                 start = int(m.group(1))
                 end = int(m.group(2))
-                                                                                                     
+            # If we couldn't parse, but it's a known AF-* folder, assume 1400 length windows are used
             if start is None or end is None:
                 if name.startswith("AF-" + uniprot_id):
-                                                                               
-                                                                             
+                    # Try to infer from F# index if present, else skip counting
+                    # We won't add to fragments list without a concrete range
                     continue
                 else:
                     continue
@@ -330,7 +330,7 @@ def get_fragment_bounds(uniprot_id: str):
         raise HTTPException(status_code=500, detail="Failed to scan fragment directories")
 
     if max_end == 0:
-                                                    
+        # No discoverable fragments for this UniProt
         raise HTTPException(status_code=404, detail=f"No fragments found for {uniprot_id}")
 
     return FragmentBounds(uniprot_id=uniprot_id, min=1, max=max_end, fragments=fragments or None)

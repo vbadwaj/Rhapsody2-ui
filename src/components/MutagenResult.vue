@@ -2,7 +2,7 @@
 import { ref, computed, onMounted, onBeforeUnmount, nextTick, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Plotly from 'plotly.js-dist-min'
-import ProteinViewer3D from './ProteinViewer3D.vue' 
+import ProteinViewer3D from './ProteinViewer3D.vue' // ⬅️ 3D viewer
 import { API_BASE } from '../config/api.js'
 import { nudgePlotlyColorbarTitleRight } from '../utils/plotlyColorbarTitleNudge.js'
 
@@ -18,13 +18,18 @@ const errorMsg = ref('')
 const job = ref(null)       
 const apiSeq = ref('') 
 
+// For custom PDB jobs: never use pdbId (avoids AlphaFold/RCSB fetches)
+// For legacy jobs: fall back to Q07878 for backward compatibility
 const pdbId = computed(() => {
   if (jobType.value === 'custom') return ''
   const seqValue = seq.value || ''
   return seqValue.trim() || 'Q07878'
 })
 
-
+/**
+ * Primary symbols from UniProt `genes[]` (each block has one official `geneName`).
+ * Entries can list one gene or several (e.g. fusion / polycistronic); synonyms are not included here.
+ */
 function extractPrimaryGeneSymbols(uniprotJson){
   const genes = uniprotJson?.genes
   if (!Array.isArray(genes) || !genes.length) return []
@@ -54,7 +59,7 @@ function extractPrimaryProteinName(uniprotJson){
   return ''
 }
 
-
+/** Display string: one symbol, or several joined with " / " (legacy jobs only). */
 const uniprotGeneLabel = ref('')
 const uniprotProteinLabel = ref('')
 let uniprotGeneFetchSerial = 0
@@ -95,7 +100,7 @@ function stripStructureFilenameExt(name){
   return s.replace(/\.(pdb|cif|mmcif|ent)(\.gz)?$/i, '')
 }
 
-
+/** Legacy: “&lt;UniProt&gt; - &lt;Gene&gt;”. Custom: uploaded / job PDB stem + “_” + chain (no UniProt gene lookup). */
 const alphafoldStructureHeading = computed(() => {
   if (jobType.value === 'custom') {
     const j = job.value
@@ -117,11 +122,13 @@ const alphafoldStructureProteinSubtitle = computed(() => {
   return (uniprotProteinLabel.value || '').trim()
 })
 const shouldMarqueeProteinSubtitle = computed(() => alphafoldStructureProteinSubtitle.value.length > 44)
+// Chain used for analysis: set from job when loading custom PDB result, else default 'A'
 const pdbChain = ref('A')
 
+// Viewer height: fills available space (viewport - header - padding)
 const viewerHeight = computed(() => Math.max(300, window.innerHeight - 160))
 const selectedFragment = ref('F1')
-const actualFragmentCount = ref(0) 
+const actualFragmentCount = ref(0) // Will be dynamically fetched from API
 const fragmentPdbUrl = ref('')
 watch(
   [jobId, jobType],
@@ -134,14 +141,18 @@ watch(
 )
 const selectionOffset = ref(0)
 
+// Base path for local fragment data
 const FRAGMENT_BASE_PATH = '/path/to/your/data'
 
+// Dynamic fragment count - could be updated based on protein data
 const maxFragments = computed(() => {
   return actualFragmentCount.value
 })
 
+// Function to load mutation data from local fragment folder
 async function loadFragmentData(fragment) {
   try {
+    // Use new format with uniprot_id, fallback to legacy format
     const uniprotId = pdbId.value
     const url = `${API_BASE}/api/fragment-data/${uniprotId}/${fragment}/predictions`
     const response = await fetch(url)
@@ -159,6 +170,7 @@ async function loadFragmentData(fragment) {
   }
 }
 
+// Function to load custom PDB mutation data
 async function loadCustomPdbData() {
   const response = await fetch(`${API_BASE}/api/custom-jobs/${jobId.value}/predictions`)
   if (!response.ok) {
@@ -167,7 +179,7 @@ async function loadCustomPdbData() {
       const j = await response.json()
       if (j?.detail != null) detail = typeof j.detail === 'string' ? j.detail : JSON.stringify(j.detail)
     } catch {
-      
+      /* ignore */
     }
     throw new Error('Could not load predictions: ' + detail)
   }
@@ -186,11 +198,13 @@ async function loadCustomPdbData() {
   }
 }
 
+// Function to get PDB file URL for fragment
 function getFragmentPdbUrl(fragment) {
   const uniprotId = pdbId.value
   return `${API_BASE}/api/fragment-data/${uniprotId}/${fragment}/pdb`
 }
 
+// Function to fetch available fragments for a UniProt ID
 async function fetchFragmentCount(uniprotId) {
   if (!uniprotId || !uniprotId.trim()) {
     return 0
@@ -218,8 +232,10 @@ const records = ref([])
 const loadedFileName = ref('')
 const loadedFileText = ref('')
 
+// Windowing: always 100 columns per heatmap; create as many windows as needed
 const WINDOW_SIZE = 100
 
+// Min and max residue index seen (from uploaded records OR from sequence length)
 const minPos = computed(() => {
   if (records.value.length === 0) return 1
   let minFromRecords = Infinity
@@ -267,7 +283,7 @@ const windows = computed(() => {
   const arr = []
   const w = WINDOW_SIZE
   const minP = minPos.value
-  const maxP = Math.max(maxPos.value, minP + w - 1) 
+  const maxP = Math.max(maxPos.value, minP + w - 1) // at least one window
   for (let start = minP; start <= maxP; start += w) {
     arr.push({ start, end: start + w - 1 })
   }
@@ -275,6 +291,8 @@ const windows = computed(() => {
 })
 
 function buildWindow(win) {
+  // Use only as many positions as exist. If there are fewer than WINDOW_SIZE
+  // residues remaining, do not pad the heatmap to 100 columns.
   const remaining = Math.max(0, maxPos.value - win.start + 1)
   const length = Math.min(WINDOW_SIZE, remaining || WINDOW_SIZE)
   const positions = Array.from({ length }, (_, i) => win.start + i)
@@ -302,7 +320,7 @@ function buildWindow(win) {
 
 const windowsData = computed(() => windows.value.map(w => buildWindow(w)))
 
-
+/** Heatmap / 3D coloring legend: interactive bins (widths match 0–1 scale on bar). */
 const legendHoverKey = ref(null)
 const legendZones = [
   { key: 'neutral', label: 'Neutral', range: '0–0.3', leftPct: 0, widthPct: 30 },
@@ -311,7 +329,7 @@ const legendZones = [
   { key: 'strict', label: 'High Confidence Pathogenic', range: '0.8–1', leftPct: 80, widthPct: 20 },
 ]
 
-
+/* ======================= Score maps for 3D coloring ======================= */
 const posToAAScores = computed(() => {
   const m = new Map()
   for (const r of records.value) {
@@ -322,7 +340,9 @@ const posToAAScores = computed(() => {
   return m
 })
 
-
+// 3D viewer: average **mutations only** (exclude WT row). Every site has WT score 0 in the matrix;
+// averaging all rows pulls toward ~0 and made the structure look uniformly pale/white.
+/** One entry per sequence index in [minPos, maxPos] so the 3D viewer can list all 19 substitutions on click. */
 const posInfoMap = computed(() => {
   const out = {}
   const minP = minPos.value
@@ -374,7 +394,7 @@ const scoreMapViewerMax = computed(() => {
   return values.length > 0 ? Math.max(...values) : 1
 })
 
-
+/* ======================= Combined download for cards ======================= */
 const cardRefs = []
 const downloading = ref(false)
 const hscrollRef = ref(null)
@@ -383,6 +403,7 @@ const heatmapScrollLeft = ref(0)
 const heatmapMaxScrollLeft = ref(0)
 let heatmapCardObserver = null
 
+// Load JSZip dynamically
 async function loadJSZip() {
   if (window.JSZip) return window.JSZip
   const JSZip = await import('jszip')
@@ -395,11 +416,13 @@ async function downloadAllPlots() {
   downloading.value = true
   
   try {
+    // Wait for Vue to update the DOM
     await nextTick()
     
     const JSZip = await loadJSZip()
     const zip = new JSZip()
     
+    // Create a folder for the plots named after the UniProt/sequence ID
     const folderName = (seq.value || 'mutagenesis').replace(/[^A-Za-z0-9_.-]/g, '_')
     const plotsFolder = zip.folder(folderName)
     
@@ -441,6 +464,7 @@ async function downloadAllPlots() {
       return { blob, filename }
     }
 
+    // Process each window that has data
     let exportedCount = 0
     for (let i = 0; i < windowsData.value.length; i++) {
       const wb = windowsData.value[i]
@@ -455,14 +479,19 @@ async function downloadAllPlots() {
         continue
       }
       
+      // Each card has one combined plot (heatmap + line plot as subplots)
+      // Plotly creates a div with class 'js-plotly-plot' inside the card
       let plot = card.querySelector('.js-plotly-plot')
       
+      // If not found, try the card itself (in case Plotly attached directly)
       if (!plot && card.classList.contains('js-plotly-plot')) {
         plot = card
       }
       
+      // If still not found, wait a bit and retry
       if (!plot) {
         console.log(`Skipping window ${i}: no plot element found. Card classes:`, card.className, 'Card children:', card.children.length)
+        // Try waiting a bit more for this specific card
         await new Promise(resolve => setTimeout(resolve, 300))
         plot = card.querySelector('.js-plotly-plot')
         if (!plot && card.classList.contains('js-plotly-plot')) {
@@ -475,22 +504,28 @@ async function downloadAllPlots() {
       }
       
       try {
+        // Temporarily set white backgrounds for export
         await Plotly.relayout(plot, {
           'paper_bgcolor': 'white',
           'plot_bgcolor': 'white'
         })
         
+        // Wait a moment for the relayout to take effect
         await new Promise(resolve => setTimeout(resolve, 100))
         
+        // Generate image from the combined plot with white background
         const plotUrl = await Plotly.toImage(plot, { format: 'png', scale: 2 })
         
+        // Restore transparent backgrounds (original state)
         await Plotly.relayout(plot, {
           'paper_bgcolor': 'rgba(0,0,0,0)',
           'plot_bgcolor': 'rgba(0,0,0,0)'
         })
         
+        // Convert URL to blob
         const plotBlob = await fetch(plotUrl).then(r => r.blob())
         
+        // Add to zip
         const baseName = `residues_${wb.start}-${wb.end}`
         plotsFolder.file(`${baseName}_combined.png`, plotBlob)
         exportedCount++
@@ -498,18 +533,21 @@ async function downloadAllPlots() {
         
       } catch (err) {
         console.warn(`Failed to process card ${i}:`, err)
+        // Try to restore backgrounds even if export failed
         try {
           await Plotly.relayout(plot, {
             'paper_bgcolor': 'rgba(0,0,0,0)',
             'plot_bgcolor': 'rgba(0,0,0,0)'
           })
         } catch (restoreErr) {
+          // Ignore restore errors
         }
       }
     }
     
     console.log(`Total plots exported: ${exportedCount}`)
 
+    // Include source predictions + PDB in the same zip when available.
     let extraFilesCount = 0
     let predictionsIncluded = false
     const artifactWarnings = []
@@ -573,6 +611,7 @@ async function downloadAllPlots() {
       artifactWarnings.push(`Could not include source files (${err.message || err})`)
     }
 
+    // Fallback: if no downloadable predictions endpoint is available, include the loaded text.
     if (!predictionsIncluded && loadedFileText.value && loadedFileText.value.trim()) {
       plotsFolder.file('predictions.txt', loadedFileText.value)
       extraFilesCount++
@@ -583,6 +622,7 @@ async function downloadAllPlots() {
       console.warn('Export artifacts warnings:', artifactWarnings)
     }
 
+    // Check if we have any files in the zip
     if (exportedCount === 0 && extraFilesCount === 0) {
       console.warn('No plots found to export')
       alert('No plots available to export. Please wait for plots to load and try again.')
@@ -590,6 +630,7 @@ async function downloadAllPlots() {
       return
     }
     
+    // Generate and download zip
     const zipBlob = await zip.generateAsync({ type: 'blob' })
     const url = URL.createObjectURL(zipBlob)
     const a = document.createElement('a')
@@ -652,7 +693,7 @@ function plotCombinedInto(card, wb) {
   try {
     Plotly.purge(mount)
   } catch {
-    
+    /* first draw or empty node */
   }
   const z = wb.matrix
   const x = wb.positions
@@ -660,6 +701,8 @@ function plotCombinedInto(card, wb) {
   const avg = avgAcrossAA(z)
   const xMin = Array.isArray(x) && x.length ? Math.min(...x) : 0
   const xMax = Array.isArray(x) && x.length ? Math.max(...x) : 1
+  // One full index step padding on each side: half-step still leaves the first/last cell edge on the
+  // plot border (and y-axis line), so markers and heatmap columns look clipped; a full step clears it.
   let xPad = 1
   if (Array.isArray(x) && x.length >= 2) {
     const xs = [...new Set(x.map(Number))].filter((n) => Number.isFinite(n)).sort((a, b) => a - b)
@@ -671,6 +714,8 @@ function plotCombinedInto(card, wb) {
     if (Number.isFinite(minGap) && minGap > 0) xPad = minGap
   }
   const xRange = [xMin - xPad, xMax + xPad]
+  // Start ticks at the first positive multiple of 5 within the window so we never
+  // emit a "0" tick (residue 0 is not a real biological position).
   const start5 = Math.max(5, Math.ceil(xMin / 5) * 5)
   const tickVals5 = []
   for (let p = start5; p <= xMax; p += 5) tickVals5.push(p)
@@ -680,11 +725,13 @@ function plotCombinedInto(card, wb) {
     return wt ? `${wt}${p}` : `${p}`
   })
   const PALETTE = { puce:'#D48D92', bittersweet:'#FA6D64', roseQuartz:'#BCA2B3', powderBlue:'#A6B4CC', babyBlue:'#8DCDED' }
+  // Match Python heatmap palette - blue to red gradient
   const whiteToBrandScale = [
     [0.0,     '#FFFFFF'],
-    [0.0001,     '#7AB8E0'],  
-    [1.0,     '#E55555']   
+    [0.0001,     '#7AB8E0'],  // softer blue (start)
+    [1.0,     '#E55555']   // softer red (end)
   ]
+  // Build per-cell custom labels: "WT->Mutation" for hover
   const customData = (y || []).map((aa) => (x || []).map((pos, j) => {
     const wt = (wb.wtLabels && wb.wtLabels[j]) ? wb.wtLabels[j] : ''
     return (wt ? `${wt}->${aa}` : `-->${aa}`)
@@ -732,6 +779,7 @@ function plotCombinedInto(card, wb) {
   }
   const layout = {
     grid: { rows: 2, columns: 1, subplots: [['xy'], ['x2y2']], roworder: 'top to bottom' },
+    // Domains adjusted to fit both plots in one view - heatmap takes more space, line plot is compact
     yaxis: { 
       title: { 
         text: 'Amino acid type', 
@@ -811,10 +859,12 @@ function plotCombinedInto(card, wb) {
   }
   Plotly.newPlot(mount, [heat, line], layout, config)
   nudgePlotlyColorbarTitleRight(mount, 18)
+  // Ensure drag-to-zoom is the active mode
   const relayoutDrag = Plotly.relayout(mount, { dragmode: 'zoom' })
   if (relayoutDrag && typeof relayoutDrag.then === 'function') {
     relayoutDrag.then(() => nudgePlotlyColorbarTitleRight(mount, 12.5))
   }
+  // Clamp zoom-out to initial domain
   const clampToInitial = () => {
     const loLimit = xMin - xPad
     const hiLimit = xMax + xPad
@@ -852,6 +902,7 @@ async function fetchJobIfAny() {
     let resp, data
     
     if (jobType.value === 'custom') {
+      // Handle custom PDB job
       resp = await fetch(`${API_BASE}/api/custom-jobs/${jobId.value}`)
       if (resp.status === 404) {
         router.replace({
@@ -864,9 +915,10 @@ async function fetchJobIfAny() {
         const err = await resp.json().catch(() => ({}))
         throw new Error(err.detail || `Custom job ${jobId.value} not found`)
       }
-      data = await resp.json() 
+      data = await resp.json() // { job_id, status, message, uniprot_id, pdb_id, chain, email, ... }
       job.value = data
 
+      // Results page only has data when the job finished. Send users to /processing for anything else.
       if (String(data.status) !== 'completed') {
         router.replace({
           name: 'Processing',
@@ -882,7 +934,9 @@ async function fetchJobIfAny() {
         return
       }
 
+      // For custom PDB jobs: show uploaded PDB ID (pdb_id) when no UniProt ID
       apiSeq.value = (data?.pdb_id || data?.uniprot_id || '').toString()
+      // `pdbChain` = upload/analysis chain; served `/custom-jobs/.../pdb` is usually orinum_bfac with chain A in the file (see ProteinViewer3D).
       let chainUsed = ''
       try {
         const chainResp = await fetch(`${API_BASE}/api/custom-jobs/${jobId.value}/chain`)
@@ -897,12 +951,14 @@ async function fetchJobIfAny() {
       }
       pdbChain.value = chainUsed && chainUsed.length === 1 ? chainUsed : 'A'
       
+      // Custom PDBs only have one fragment (the custom PDB itself)
       actualFragmentCount.value = 1
       selectedFragment.value = 'F1'
       
       await loadCustomPdbData()
       
     } else {
+      // Handle legacy job
       resp = await fetch(`${API_BASE}/api/jobs/${jobId.value}`)
       if (resp.status === 404) {
         router.replace({
@@ -915,10 +971,12 @@ async function fetchJobIfAny() {
         const err = await resp.json().catch(() => ({}))
         throw new Error(err.detail || `Job ${jobId.value} not found`)
       }
-      data = await resp.json() 
+      data = await resp.json() // { job_id, status, message, preview }
       job.value = data
+      // If backend sent preview.seq, prefer it over the URL seq
       apiSeq.value = (data?.preview?.seq || '').toString()
       
+      // Fetch fragment count for legacy jobs (will use pdbId computed from seq)
       if (apiSeq.value) {
         const count = await fetchFragmentCount(apiSeq.value.trim())
         actualFragmentCount.value = count
@@ -934,6 +992,7 @@ async function fetchJobIfAny() {
 }
 
 onMounted(() => {fetchJobIfAny()})
+// Navigation functions for heatmaps
 const SCROLL_EDGE_TOLERANCE_PX = 2
 
 function syncHeatmapScrollState() {
@@ -1001,6 +1060,7 @@ function resolveGraphIndexByScrollPosition() {
   if (!offsets.length) return Math.min(Math.max(0, currentGraphIndex.value), lastIndex)
   if (offsets.length === 1) return offsets[0].i
 
+  // Use midpoint boundaries between card starts; robust against inertial scroll jitter.
   for (let k = 0; k < offsets.length - 1; k++) {
     const boundary = (offsets[k].left + offsets[k + 1].left) / 2
     if (scrollLeft < boundary) {
@@ -1014,11 +1074,14 @@ const scrollToGraph = (index) => {
   if (!hscrollRef.value || index < 0 || index >= windowsData.value.length) return
   const card = cardRefs[index]
   if (card) {
+    // Update index immediately when clicking
     currentGraphIndex.value = index
     syncHeatmapScrollState()
     
+    // Scroll to the card
     card.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'start' })
 
+    // Update once on next paint and once after momentum settles.
     requestAnimationFrame(() => {
       updateCurrentGraphIndex()
     })
@@ -1060,6 +1123,7 @@ const updateCurrentGraphIndex = () => {
 }
 
 const handleScroll = () => {
+  // Cancel any pending updates
   if (scrollTimeout) {
     clearTimeout(scrollTimeout)
     scrollTimeout = null
@@ -1069,11 +1133,13 @@ const handleScroll = () => {
     rafId = null
   }
   
+  // Update immediately on scroll using requestAnimationFrame for smooth updates
   rafId = requestAnimationFrame(() => {
     updateCurrentGraphIndex()
     rafId = null
   })
   
+  // Also schedule a delayed update to catch any scroll end
   scrollTimeout = setTimeout(() => {
     updateCurrentGraphIndex()
     scrollTimeout = null
@@ -1088,7 +1154,13 @@ const canScrollRight = computed(() => {
 })
 const graphCounter = computed(() => `${currentGraphIndex.value + 1} of ${windowsData.value.length}`)
 
-
+/**
+ * Plotly mounts on .card nodes that only exist when `loading` is false. For custom jobs,
+ * `records` is filled inside loadCustomPdbData() while `loading` is still true, so
+ * `windowsData` updates before the v-for mounts — cardRefs are empty. When `loading`
+ * flips false, `windowsData` is unchanged (computed cache), so a watcher on it alone
+ * never runs again. We must redraw when `loading` becomes false as well.
+ */
 function scheduleHeatmapRedraw() {
   if (loading.value || !records.value.length) return
   nextTick(() => {
@@ -1126,7 +1198,9 @@ watch(windowsData, () => {
   nextTick(() => setupHeatmapCardObserver())
 }, { flush: 'post', deep: true })
 
+// Update fragment count when PDB ID changes (legacy/UniProt jobs only)
 watch(pdbId, async (newPdbId) => {
+  // Custom PDB jobs use their own fixed URL — don't touch fragment count or URL
   if (jobType.value === 'custom') return
 
   if (!newPdbId || !newPdbId.trim()) {
@@ -1134,9 +1208,11 @@ watch(pdbId, async (newPdbId) => {
     return
   }
   
+  // Fetch actual fragment count from API
   const count = await fetchFragmentCount(newPdbId.trim())
   actualFragmentCount.value = count
   
+  // Reset to F1 if current selection is beyond available fragments
   if (count > 0) {
     const currentFragmentNum = parseInt(selectedFragment.value.substring(1))
     if (currentFragmentNum > count) {
@@ -1151,6 +1227,7 @@ watch([pdbId, jobType], () => {
   refreshUniprotGeneLabel()
 }, { immediate: true })
 
+// Helper functions for fragment navigation
 function getFragmentNumber(fragment) {
   const match = fragment?.match(/F(\d+)/)
   return match ? parseInt(match[1], 10) : 1
@@ -1162,7 +1239,9 @@ function changeFragment(delta) {
   selectedFragment.value = `F${newNum}`
 }
 
+// Watch for fragment changes to load appropriate data and PDB (legacy/UniProt jobs only)
 watch(selectedFragment, async (newFragment) => {
+  // Custom PDB jobs always use their single custom PDB — set once in fetchJobIfAny, never overwrite
   if (jobType.value === 'custom') return
 
   if (newFragment && pdbId.value) {
@@ -1224,9 +1303,9 @@ onBeforeUnmount(() => {
       {{ errorMsg }}
     </div>
 
-    
+    <!-- SEPARATE BUBBLES LAYOUT -->
     <div class="bubbles-layout">
-      
+      <!-- LEFT: 3D Protein Viewer Bubble -->
       <div class="protein-bubble">
         <div class="viewer-header">
           <div class="viewer-header-top">
@@ -1320,7 +1399,7 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      
+      <!-- RIGHT: Heatmaps Bubble -->
       <div class="heatmaps-bubble">
         <div class="heatmaps-header">
           <div class="heatmaps-header-content">
@@ -1348,7 +1427,7 @@ onBeforeUnmount(() => {
               </svg>
             </button>
           </div>
-          
+          <!-- Color legend -->
           <div class="color-legend">
             <span class="legend-label">Neutral</span>
             <div class="legend-bar-wrap">
@@ -1408,7 +1487,7 @@ onBeforeUnmount(() => {
                 :ref="el => (cardRefs[i] = el)"
               >
                 <template v-if="wb.hasData">
-                  
+                  <!-- Combined Plotly subplot (heatmap + avg line) will mount here -->
                 </template>
                 <template v-else>
                   <div class="empty">

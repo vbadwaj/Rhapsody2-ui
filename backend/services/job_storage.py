@@ -22,7 +22,7 @@ class JobStorageService:
         self._jobs: Dict[str, CustomJobStatus] = {}
         self._job_logs: Dict[str, List[str]] = {}
 
-                                                                               
+    # ── Paths ────────────────────────────────────────────────────────────────
 
     def _job_dir(self, job_id: str) -> Optional[str]:
         try:
@@ -48,7 +48,7 @@ class JobStorageService:
             return False
         return os.path.isfile(os.path.join(d, "outputs", "predictions.txt"))
 
-                                                                               
+    # ── Disk persistence ─────────────────────────────────────────────────────
 
     def _save_status(self, job: CustomJobStatus) -> None:
         path = self._status_path(job.job_id)
@@ -107,7 +107,7 @@ class JobStorageService:
         except Exception:
             return None
 
-                                                                                
+    # ── Public API ────────────────────────────────────────────────────────────
 
     def create_job(
         self,
@@ -140,11 +140,11 @@ class JobStorageService:
 
     def get_job(self, job_id: str) -> Optional[CustomJobStatus]:
         cached = self._jobs.get(job_id)
-                                                                             
+        # If the cached status is already terminal, no need to re-check disk.
         if cached and cached.status in ("completed", "failed"):
             return cached
-                                                                                
-                                                                          
+        # For processing/queued jobs (or cache misses), always read from disk so
+        # that updates written by the Celery worker process are picked up.
         job = self._load_status(job_id)
         active_statuses = ("processing", "queued", "queued_for_batch")
         if job:
@@ -180,7 +180,7 @@ class JobStorageService:
 
         statuses = {}
 
-                               
+        # Merge in-memory view.
         for job_id, job in self._jobs.items():
             uid = getattr(job, "uniprot_id", None)
             statuses[job_id] = {
@@ -191,7 +191,7 @@ class JobStorageService:
                 or ("rhapsody" if (uid and str(uid).strip()) else "diamond"),
             }
 
-                                                                                   
+        # Merge persisted view from disk (authoritative across processes/restarts).
         try:
             from config import config
             jobs_root = os.path.join(config.DATA_ROOT, "jobs")
@@ -237,7 +237,7 @@ class JobStorageService:
                           error_details: Optional[str] = None) -> bool:
         job = self._jobs.get(job_id)
         if job is None:
-                                                                                               
+            # Worker process: job may not be in this process's memory — load or create a shell.
             job = self._load_status(job_id)
             if job is None:
                 return False
@@ -291,7 +291,7 @@ class JobStorageService:
         uid = getattr(job, "uniprot_id", None)
         return (uid or "").strip() or None
 
-                                                                               
+    # ── Logs ─────────────────────────────────────────────────────────────────
 
     def append_log(self, job_id: str, line: str) -> None:
         if job_id not in self._job_logs:
@@ -310,7 +310,7 @@ class JobStorageService:
     def read_logs(self, job_id: str, offset: int = 0) -> Tuple[List[str], int]:
         buf = self._job_logs.get(job_id)
         if buf is None:
-                                                     
+            # Cross-process: read from disk log file.
             buf = []
             log_path = self._job_log_path(job_id)
             if log_path and os.path.isfile(log_path):
@@ -339,15 +339,15 @@ class JobStorageService:
             return None
 
         marker = "Running rhapsody pipeline with chain:"
-                                                                                         
-                                                       
+        # Prefer the chain Rhapsody actually used on the aligned PDB (often A) over early
+        # "Using chain: M" from the uploaded structure.
         for line in reversed(lines):
             if marker not in line:
                 continue
             tail = line.split(marker, 1)[1].strip()
             if len(tail) == 1 and tail.isalpha():
                 return tail
-            if tail in ("' '", '" "'):                                 
+            if tail in ("' '", '" "'):  # blank PDB chain logged quoted
                 return " "
             m = re.match(r"^'?([A-Za-z])'?\s*$", tail)
             if m:
@@ -372,5 +372,5 @@ class JobStorageService:
         return None
 
 
-                 
+# Global instance
 job_storage = JobStorageService()

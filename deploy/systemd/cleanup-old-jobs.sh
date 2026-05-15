@@ -1,8 +1,11 @@
+#!/usr/bin/env bash
+# Delete SAT-Mutagen job directories older than 72 hours.
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 DEFAULT_DATA_ROOT="${DATA_ROOT:-@DATA_ROOT@}"
 
+# Load env files if present (DATA_ROOT can be overridden there).
 set -a
 [[ -f "$REPO_ROOT/.env" ]] && source "$REPO_ROOT/.env"
 [[ -f "$REPO_ROOT/.env.backend" ]] && source "$REPO_ROOT/.env.backend"

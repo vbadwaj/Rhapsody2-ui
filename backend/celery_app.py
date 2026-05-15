@@ -1,8 +1,8 @@
 from pathlib import Path
 from dotenv import load_dotenv
 
-                                                                                 
-                                 
+# Load env files so REDIS_URL, DIAMOND_DB, DIAMOND_BATCH_CRON, etc. are available
+# in every worker / beat process.
 _project_root = Path(__file__).resolve().parent.parent
 load_dotenv(_project_root / ".env")
 load_dotenv(_project_root / ".env.backend")
@@ -47,19 +47,19 @@ celery.conf.update(
     accept_content=["json"],
     timezone="UTC",
     enable_utc=True,
-                               
+    # Keep results for 24 hours
     result_expires=86400,
-                                                                                    
+    # How many compute-heavy tasks run in parallel — set via DIAMOND_MAX_CONCURRENT.
     worker_concurrency=config.DIAMOND_MAX_CONCURRENT,
-                                                                                      
+    # Long-running tasks: don't prefetch extras; recycle child processes periodically.
     worker_prefetch_multiplier=config.CELERY_PREFETCH_MULTIPLIER,
     worker_max_tasks_per_child=config.CELERY_WORKER_MAX_TASKS_PER_CHILD,
 )
 
-                                                                               
-                                                                            
-                                                                            
-                                                                       
+# ── Beat schedule ────────────────────────────────────────────────────────────
+# Diamond is batched: at every cron tick we drain the pending Redis list and
+# run one Diamond invocation for all queued queries. A separate cleanup task
+# removes batch staging directories older than DIAMOND_BATCH_TTL_HOURS.
 if config.DIAMOND_BATCH_ENABLED:
     celery.conf.beat_schedule = {
         "diamond-batch-dispatch": {

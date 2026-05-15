@@ -1,7 +1,7 @@
 <script setup>
 import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
 
-
+/* ========================== Props ========================== */
 const props = defineProps({
   pdbId: { type: String, default: '' },
   url:   { type: String, default: '' },
@@ -14,12 +14,12 @@ const props = defineProps({
   selectionOffset: { type: Number, default: 0 },
   height: { type: Number, default: 380 },
   bg:     { type: String, default: '#ffffff' },
-  initialStyle:   { type: String, default: 'cartoon' }, 
+  initialStyle:   { type: String, default: 'cartoon' }, // 'cartoon' | 'ball-and-stick' | 'wire' | 'surface' (legacy 'sticks' → cartoon)
 })
 
-
+/* ========================== State ========================== */
 const host = ref(null)
-
+/** Mount target for Mol* only — keep {@link dockRef} a sibling so React does not remove it. */
 const molHost = ref(null)
 const dockRef = ref(null)
 let molViewer = null
@@ -28,7 +28,7 @@ let resizeHandler = null
 let loadTimer = null
 let hoverSub = null
 let clickSub = null
-
+/** @type {{ text: string, format: 'pdb' | 'mmcif' } | null} */
 let cachedStructure = null
 
 function normalizeViewerStyle(s){
@@ -46,7 +46,7 @@ const isPlaying  = ref(false)
 const viewerReady = ref(false)
 
 const dlg = ref({ open:false, pos:null })
-
+/** Ignore Mol* picks for a short window (style <select> “leaks” a click onto the canvas below). */
 const suppressPickClicksUntil = ref(0)
 function openDialogForPos(predPos){
   const p = Number(predPos)
@@ -54,7 +54,7 @@ function openDialogForPos(predPos){
 }
 function closeDialog(){ dlg.value.open = false }
 
-
+/** Rows for the residue click dialog: all non–WT amino acids (19 when WT is known), sorted by score. */
 const dialogMutationRows = computed(() => {
   const pos = dlg.value.pos
   if (pos == null || dlg.value.open !== true) return []
@@ -67,14 +67,14 @@ const dialogMutationRows = computed(() => {
   })
 })
 
-
+/* ========================== Utils ========================== */
 function isLikelyPdbId(id){ return /^[A-Za-z0-9]{4,}$/.test((id||'').trim()) }
 
 function loadsStructureFromUrl() {
   return !!(props.url && String(props.url).trim())
 }
 
-
+/* ========================== Color scale (same ramp as before) ========================== */
 const VIEWER_DIVERGING_SCALE = [
   [0.0,  '#0053D6'],
   [0.1,  '#1a62d8'],
@@ -98,7 +98,7 @@ function hexToMolstarColor(hex){
   return (r << 16) | (g << 8) | b
 }
 
-
+/** Mol* uncertainty theme reverses the color list; feed reversed ramp so low B → blue, high B → red. */
 function uncertaintyThemeColorParams(){
   const colors = VIEWER_DIVERGING_SCALE.map(([, h]) => hexToMolstarColor(h)).reverse()
   return {
@@ -116,7 +116,7 @@ function representationThemeParams(){
   }
 }
 
-
+/** CPK-style coloring (`element-symbol`) for wire and ball-and-stick. */
 function cpkElementColorProps(){
   return {
     color: 'element-symbol',
@@ -126,7 +126,7 @@ function cpkElementColorProps(){
   }
 }
 
-
+/** Map normalized score to B-factor column (0–100) for Mol* uncertainty coloring. */
 function bFactorForPredScore(predPos){
   const v = props.scoreMap?.[predPos]
   if (v == null || Number.isNaN(v)) return 50
@@ -135,7 +135,7 @@ function bFactorForPredScore(predPos){
   return cl * 100
 }
 
-
+/** PDB/mmCIF text: inject ATOM/HETATM B-factors from scoreMap (PDB lines only). */
 function injectBfactors(text, fmt){
   if (fmt !== 'pdb') return text
   const chainFilter = loadsStructureFromUrl() ? null : (chainVal.value || '').trim()
@@ -167,14 +167,14 @@ function injectBfactors(text, fmt){
   return out.join('\n')
 }
 
-
+/** Columns 61–66 (1-based) = temperature factor; 0-based [60,66). */
 function setPdbTempFactorColumn(line, b){
   const v = Math.min(999.99, Math.max(-999.99, b)).toFixed(2).padStart(6)
   const base = line.length >= 66 ? line : line.padEnd(66, ' ')
   return base.slice(0, 60) + v + base.slice(66)
 }
 
-
+/** Mol* hierarchy preset before optional wire / ball-and-stick repr swap (see applyStructureFromCache). */
 function hierarchyRepresentationPresetForStyle(){
   if (styleKind.value === 'surface') return 'coarse-surface'
   return 'polymer-cartoon'
@@ -197,7 +197,7 @@ function disposeMolstar(){
   if (molHost.value) molHost.value.innerHTML = ''
 }
 
-
+/** Mol* default viewport can show XR headset, axis gizmo, and empty control chrome — hide for embedded UI. */
 function stripMolstarViewportDecorations(){
   const c3 = molViewer?.plugin?.canvas3d
   if (!c3) return
@@ -251,7 +251,7 @@ async function ensureMolstarViewer(){
   viewerReady.value = true
 }
 
-
+/** Mol* canvas3d passes `current` as the {@link Loci} itself; some behaviors use `{ loci }`. */
 function rawLociFromInteraction(ev){
   const c = ev?.current
   if (c == null) return null
@@ -259,7 +259,7 @@ function rawLociFromInteraction(ev){
   return c
 }
 
-
+/** Turn bond / mixed picks into a single residue element locus when possible. */
 async function normalizePickLoci(raw){
   if (!raw) return null
   const { Loci } = await import('molstar/lib/mol-model/loci.js')
@@ -276,7 +276,7 @@ async function normalizePickLoci(raw){
   return { loci, loc, StructureProperties }
 }
 
-
+/** Subscribe hover / click once the plugin exists. */
 async function bindStructureInteractions(){
   const plugin = molViewer?.plugin
   if (!plugin) return
@@ -335,7 +335,7 @@ function unbindStructureInteractions(){
   if (clickSub){ clickSub.unsubscribe(); clickSub = null }
 }
 
-
+/* ========================== Docked tooltip ========================== */
 function dockHtmlForPos(predPos){
   const info = props.posInfoMap?.[predPos]
   const wt = info?.wt || '—'
@@ -358,10 +358,11 @@ function hideDock(){ dockRef.value?.classList.remove('show') }
 function isPrimaryClick(ev){
   const btn = Number(ev?.button)
   if (!Number.isFinite(btn)) return true
+  // Mol* can report primary click as DOM button 0 or ButtonsType.Primary (1).
   return btn === 0 || btn === 1
 }
 
-
+/* ========================== Load / apply ========================== */
 async function applyStructureFromCache(){
   if (!molViewer || !cachedStructure?.text) return
   const plugin = molViewer.plugin
@@ -433,11 +434,12 @@ async function loadFromPdbIdOrUrl(){
   const id = (props.pdbId||'').trim()
   const hasUrl = !!(props.url || '').trim()
   if (!id && !hasUrl) return
+  // UniProt IDs match this pattern too; only reject invalid ids when fetching by id (no URL).
   if (!hasUrl && id && !isLikelyPdbId(id)) return
   busy.value = true
   try{
     let text = ''
-    let fmt =  ('pdb')
+    let fmt = /** @type {'pdb'|'mmcif'} */ ('pdb')
     if (hasUrl){
       const r = await fetch(props.url,{cache:'no-store'})
       if(!r.ok) throw new Error(`HTTP ${r.status}`)

@@ -1,3 +1,5 @@
+#!/usr/bin/env bash
+# Stop systemd SAT-Mutagen stack (sat-mutagen.target).
 set -euo pipefail
 sudo systemctl stop sat-mutagen.target
 echo "Stopped. Status:"
