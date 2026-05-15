@@ -1,0 +1,17 @@
+[Unit]
+Description=SAT-Mutagen Celery worker
+After=network-online.target sat-mutagen-redis.service
+Wants=sat-mutagen-redis.service
+
+[Service]
+Type=simple
+WorkingDirectory=@REPO_ROOT@/backend
+EnvironmentFile=-@REPO_ROOT@/.env.backend
+EnvironmentFile=-/etc/sat-mutagen/environment
+Environment=PATH=@PYTHON_VENV@/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=@PYTHON_VENV@/bin/python -m celery -A tasks worker --loglevel=info
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=sat-mutagen.target

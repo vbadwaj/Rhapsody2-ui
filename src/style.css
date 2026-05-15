@@ -1,0 +1,103 @@
+:root {
+  font-family: 'DIN Alternate', Arial, sans-serif;
+  font-weight: bold;
+  line-height: 1.5;
+
+  color-scheme: light dark;
+  color: #0f172a;
+  background-color: #FBFAF2;
+
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+html {
+  margin: 0;
+  padding: 0;
+  overscroll-behavior: none;
+  overscroll-behavior-y: none;
+  background:
+    radial-gradient(ellipse 55% 45% at 12% 55%, rgba(147, 197, 253, 0.50) 0%, transparent 65%),
+    radial-gradient(ellipse 45% 55% at 88% 35%, rgba(196, 181, 253, 0.45) 0%, transparent 60%),
+    radial-gradient(ellipse 60% 40% at 50% 90%, rgba(167, 243, 208, 0.30) 0%, transparent 60%),
+    radial-gradient(ellipse 40% 35% at 75% 75%, rgba(251, 207, 232, 0.30) 0%, transparent 55%),
+    radial-gradient(ellipse 35% 30% at 30% 15%, rgba(186, 230, 253, 0.35) 0%, transparent 55%),
+    radial-gradient(ellipse 50% 50% at 60% 40%, rgba(221, 214, 254, 0.20) 0%, transparent 70%),
+    #FBFAF2;
+  background-attachment: fixed;
+}
+
+a {
+  font-weight: 500;
+  color: #646cff;
+  text-decoration: inherit;
+}
+a:hover {
+  color: #535bf2;
+}
+
+*, *::before, *::after {
+  font-family: 'DIN Alternate', Arial, sans-serif;
+  font-weight: bold;
+}
+
+body {
+  margin: 0;
+  padding: 0;
+  min-width: 320px;
+  min-height: 100vh;
+  overscroll-behavior: none;
+  overscroll-behavior-y: none;
+  background: transparent;
+  position: relative;
+}
+
+h1 {
+  font-size: 3.2em;
+  line-height: 1.1;
+}
+
+button {
+  border-radius: 8px;
+  border: 1px solid transparent;
+  padding: 0.6em 1.2em;
+  font-size: 1em;
+  font-weight: 500;
+  font-family: inherit;
+  background-color: #1a1a1a;
+  cursor: pointer;
+  transition: border-color 0.25s;
+}
+button:hover {
+  border-color: #646cff;
+}
+button:focus,
+button:focus-visible {
+  outline: 4px auto -webkit-focus-ring-color;
+}
+
+.card {
+  padding: 2em;
+}
+
+#app {
+  width: 100%;
+  min-height: 100vh;
+  margin: 0;
+  padding: 0;
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    color: #213547;
+    background-color: #ffffff;
+  }
+  a:hover {
+    color: #747bff;
+  }
+  button {
+    background-color: #f9f9f9;
+  }
+}

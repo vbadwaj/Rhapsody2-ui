@@ -1,0 +1,12 @@
+[Unit]
+Description=SAT-Mutagen Redis (loopback)
+After=network.target
+
+[Service]
+Type=simple
+EnvironmentFile=-/etc/sat-mutagen/environment
+ExecStart=/usr/bin/redis-server --bind ${REDIS_BIND} --port ${REDIS_PORT}
+Restart=on-failure
+
+[Install]
+WantedBy=sat-mutagen.target

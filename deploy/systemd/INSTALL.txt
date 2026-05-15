@@ -1,0 +1,10 @@
+SAT-Mutagen systemd install
+
+1. Create Python venv and install backend/requirements.txt
+2. Copy backend/.env.example to .env.backend and set paths + API_PORT + REDIS_PORT
+3. Copy deploy/systemd/sat-mutagen.env.example to /etc/sat-mutagen/environment (install.sh does this)
+4. bash deploy/systemd/install.sh
+5. sudo systemctl enable --now sat-mutagen.target
+
+Placeholders @REPO_ROOT@ @PYTHON_VENV@ @DATA_ROOT@ are substituted at install time.
+Do not commit .env.backend to git.

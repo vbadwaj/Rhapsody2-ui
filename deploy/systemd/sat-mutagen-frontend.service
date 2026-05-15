@@ -1,0 +1,13 @@
+[Unit]
+Description=SAT-Mutagen Vite frontend
+After=network-online.target sat-mutagen-api.service
+
+[Service]
+Type=simple
+WorkingDirectory=@REPO_ROOT@
+EnvironmentFile=-/etc/sat-mutagen/environment
+ExecStart=@REPO_ROOT@/deploy/systemd/run-frontend-preview.sh
+Restart=on-failure
+
+[Install]
+WantedBy=sat-mutagen.target

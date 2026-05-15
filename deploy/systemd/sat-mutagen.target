@@ -1,0 +1,6 @@
+[Unit]
+Description=SAT-Mutagen stack
+Requires=sat-mutagen-redis.service sat-mutagen-celery.service sat-mutagen-celery-beat.service sat-mutagen-api.service sat-mutagen-frontend.service
+
+[Install]
+WantedBy=multi-user.target

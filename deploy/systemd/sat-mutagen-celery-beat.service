@@ -1,0 +1,16 @@
+[Unit]
+Description=SAT-Mutagen Celery beat (Diamond batch)
+After=sat-mutagen-redis.service sat-mutagen-celery.service
+
+[Service]
+Type=simple
+WorkingDirectory=@REPO_ROOT@/backend
+EnvironmentFile=-@REPO_ROOT@/.env.backend
+EnvironmentFile=-/etc/sat-mutagen/environment
+Environment=PATH=@PYTHON_VENV@/bin:/usr/local/bin:/usr/bin:/bin
+ExecStartPre=/usr/bin/mkdir -p @DATA_ROOT@/celery
+ExecStart=@PYTHON_VENV@/bin/python -m celery -A celery_app beat --loglevel=info --schedule=@DATA_ROOT@/celery/beat-schedule
+Restart=on-failure
+
+[Install]
+WantedBy=sat-mutagen.target

@@ -1,0 +1,10 @@
+[Unit]
+Description=SAT-Mutagen cleanup (delete jobs older than 72h)
+Documentation=file://@REPO_ROOT@/deploy/systemd/INSTALL.txt
+
+[Service]
+Type=oneshot
+User=vishal
+Group=vishal
+WorkingDirectory=@REPO_ROOT@
+ExecStart=@REPO_ROOT@/deploy/systemd/cleanup-old-jobs.sh

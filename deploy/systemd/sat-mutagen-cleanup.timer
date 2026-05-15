@@ -1,0 +1,11 @@
+[Unit]
+Description=Run SAT-Mutagen cleanup hourly
+Documentation=file://@REPO_ROOT@/deploy/systemd/INSTALL.txt
+
+[Timer]
+OnCalendar=hourly
+Persistent=true
+Unit=sat-mutagen-cleanup.service
+
+[Install]
+WantedBy=timers.target

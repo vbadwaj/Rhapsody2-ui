@@ -1,0 +1,32 @@
+{
+  "name": "rhapsody2-ui",
+  "private": false,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview --host",
+    "test": "vitest",
+    "test:run": "vitest run",
+    "test:ui": "vitest --ui",
+    "test:coverage": "vitest run --coverage"
+  },
+  "dependencies": {
+    "jszip": "^3.10.1",
+    "molstar": "^5.8.0",
+    "pinia": "^3.0.3",
+    "plotly.js-dist-min": "^3.1.0",
+    "vue": "^3.5.17",
+    "vue-router": "^4.5.1",
+    "zingchart": "^2.9.16-1"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-vue": "^6.0.0",
+    "@vitest/ui": "^1.0.0",
+    "@vue/test-utils": "^2.4.0",
+    "jsdom": "^23.0.0",
+    "vite": "^7.0.4",
+    "vitest": "^1.0.0"
+  }
+}

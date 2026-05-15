@@ -1,0 +1,17 @@
+[Unit]
+Description=SAT-Mutagen FastAPI (uvicorn)
+After=network-online.target sat-mutagen-redis.service
+Wants=sat-mutagen-redis.service
+
+[Service]
+Type=simple
+User=%i
+WorkingDirectory=@REPO_ROOT@/backend
+EnvironmentFile=-@REPO_ROOT@/.env.backend
+EnvironmentFile=-/etc/sat-mutagen/environment
+ExecStart=@REPO_ROOT@/deploy/systemd/run-api.sh
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=sat-mutagen.target
